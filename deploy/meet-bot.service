@@ -1,0 +1,25 @@
+# systemd unit for running buzz-meet-bot on a Linux server (for example next to Hermes).
+# Install:
+#   sudo useradd --system --home /opt/buzz-meet-bot --shell /usr/sbin/nologin meetbot
+#   sudo install -D -m 0755 target/release/meet-bot /opt/buzz-meet-bot/meet-bot
+#   sudo install -D -m 0600 -o meetbot .env /opt/buzz-meet-bot/.env
+#   sudo cp deploy/meet-bot.service /etc/systemd/system/ && sudo systemctl enable --now meet-bot
+[Unit]
+Description=Buzz Meet Bot (Google Meet links for Buzz channels)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=meetbot
+WorkingDirectory=/opt/buzz-meet-bot
+EnvironmentFile=/opt/buzz-meet-bot/.env
+ExecStart=/opt/buzz-meet-bot/meet-bot run
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

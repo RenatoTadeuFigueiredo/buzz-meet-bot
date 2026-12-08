@@ -1,0 +1,19 @@
+# Buzz channel workflow: post a Google Meet link when someone types exactly /meet.
+# Replace <deployment-id> and <BUZZ_SECRET>. Create one workflow per channel.
+name: Google Meet
+description: Post a Google Meet link when someone types /meet
+trigger:
+  on: message_posted
+  filter: 'trigger_text == "/meet"'
+steps:
+  - id: meet
+    action: call_webhook
+    url: https://script.google.com/macros/s/<deployment-id>/exec
+    method: POST
+    headers:
+      Content-Type: application/json
+    body: '{"secret":"<BUZZ_SECRET>"}'
+  - id: post
+    if: 'str_contains(steps_meet_output_body, "https://meet.google.com/")'
+    action: send_message
+    text: 'Google Meet: {{steps.meet.output.body}} — click to join.'
