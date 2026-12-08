@@ -223,7 +223,9 @@ This is a lab, not a product.
 
 - Buzz desktop plugin: composer button, Settings card, Join card; unit tests for the CLI bridge.
 
-**Not yet exercised:** a run inside the Buzz desktop app, against a live Buzz relay, and with a real Google project end to end.
+**Exercised:** `buzz-meet auth` and `create` against a real Google Workspace (Internal OAuth client) on macOS: browser sign-in, Keychain storage, and a live Meet space owned by the signed-in person.
+
+**Not yet exercised:** the plugin inside the Buzz desktop app, and `meet-bot` against a live Buzz relay.
 
 **Next:** test in Buzz, then list the plugin in the [Buzz plugin directory](https://github.com/block/buzz-plugins) ([design](docs/design/per-user-meetings.md), phase 3).
 
