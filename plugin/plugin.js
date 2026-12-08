@@ -184,8 +184,22 @@ function apply(ctx) {
 		const IconButton = ui?.IconButton;
 		return IconButton ? /* @__PURE__ */ React.createElement(IconButton, {
 			size: "sm",
+			icon: /* @__PURE__ */ React.createElement(VideoIcon, null),
 			...props
-		}, /* @__PURE__ */ React.createElement(VideoIcon, null)) : /* @__PURE__ */ React.createElement("button", props, /* @__PURE__ */ React.createElement(VideoIcon, null));
+		}) : /* @__PURE__ */ React.createElement("button", {
+			...props,
+			style: {
+				display: "inline-grid",
+				placeItems: "center",
+				width: "2rem",
+				height: "2rem",
+				padding: 0,
+				border: "none",
+				borderRadius: "999px",
+				background: "transparent",
+				color: "inherit"
+			}
+		}, /* @__PURE__ */ React.createElement(VideoIcon, null));
 	}
 	ctx.conversation.registerTool({
 		id: "start",
@@ -282,12 +296,28 @@ function apply(ctx) {
 		id: "join",
 		title: "Google Meet",
 		matches: isMeetLink,
-		component: ({ url, open }) => /* @__PURE__ */ React.createElement("div", {
+		component: ({ url, open }) => /* @__PURE__ */ React.createElement("a", {
 			className: "ui-card",
-			style: { padding: "var(--space-2) var(--space-panel-inset)" }
-		}, /* @__PURE__ */ React.createElement(Row, null, /* @__PURE__ */ React.createElement(VideoIcon, null), /* @__PURE__ */ React.createElement("span", { style: { flex: "1 1 auto" } }, /* @__PURE__ */ React.createElement("strong", null, "Google Meet"), " · ", meetCode(url)), /* @__PURE__ */ React.createElement("button", {
-			type: "button",
-			onClick: () => open()
+			href: url,
+			target: "_blank",
+			rel: "noopener noreferrer",
+			"aria-label": `Join Google Meet ${meetCode(url)}`,
+			onClick: (event) => {
+				if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && open()) event.preventDefault();
+			},
+			style: {
+				display: "block",
+				padding: "var(--space-2) var(--space-panel-inset)",
+				color: "inherit",
+				textDecoration: "none"
+			}
+		}, /* @__PURE__ */ React.createElement(Row, null, /* @__PURE__ */ React.createElement(VideoIcon, null), /* @__PURE__ */ React.createElement("span", { style: { flex: "1 1 auto" } }, /* @__PURE__ */ React.createElement("strong", null, "Google Meet"), " · ", meetCode(url)), /* @__PURE__ */ React.createElement("span", {
+			"aria-hidden": "true",
+			style: {
+				padding: "0.35rem 0.9rem",
+				borderRadius: "999px",
+				border: "1px solid color-mix(in srgb, currentColor 25%, transparent)"
+			}
 		}, "Join")))
 	});
 }

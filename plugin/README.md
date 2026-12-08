@@ -1,9 +1,11 @@
+<img align="right" src="icon.png" alt="" width="96">
+
 # Google Meet for Buzz (plugin)
 
 A Buzz desktop plugin that starts a Google Meet from the composer, **in your own Google account**.
 
 - **Composer button.** Click the camera button: a meeting is created in your Google account and `Google Meet: https://meet.google.com/…` goes into your draft. You send it like any message, so it is signed by you and everyone can join, on desktop, mobile and web.
-- **Join card.** Meet links in messages get a card with a **Join** button, on Buzz versions that support link previews.
+- **Join card.** Meet links in messages get a card; clicking it opens the meeting in your browser. Shown on Buzz versions that support link previews.
 - **Settings → Google Meet.** Connect or disconnect your Google account.
 
 The plugin holds no Google token. It runs the `buzz-meet` command on your computer, which keeps your sign-in in the macOS Keychain or the Linux Secret Service. Buzz's bundled GitHub plugin works the same way with `gh`.

@@ -3,9 +3,10 @@
 </p>
 
 <h1 align="center">buzz-meet</h1>
-<p align="center"><b>Google Meet for Buzz channels</b><br>Ask for a meeting in a channel. Get a link everyone can click. Hosted in the account of the person who asked.</p>
+<p align="center"><b>Google Meet for Buzz channels</b><br>Ask for a meeting in a conversation. Get a link everyone can click, hosted in the Google account of the person who asked.</p>
 
 <p align="center">
+  <a href="https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/actions/workflows/ci.yml"><img src="https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/status-lab-orange" alt="Status: lab">
   <img src="https://img.shields.io/badge/chat-Buzz-facc15" alt="Buzz">
   <img src="https://img.shields.io/badge/video-Google%20Meet-00897B?logo=googlemeet&logoColor=white" alt="Google Meet">
@@ -18,7 +19,7 @@
   <a href="#features">Features</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#buzz-meet-cli">CLI</a> ·
-  <a href="plugin/">Plugin</a> ·
+  <a href="#buzz-desktop-plugin">Plugin</a> ·
   <a href="#repository-layout">Layout</a> ·
   <a href="docs/design/per-user-meetings.md">Design</a> ·
   <a href="#status">Status</a>
@@ -27,7 +28,7 @@
 ---
 
 <p align="center">
-  <img src="docs/images/overview.svg" alt="From the desktop plugin, the person's own buzz-meet CLI creates the meeting in their Google account and posts the link; from mobile or web, meet-bot creates it with a shared account and posts the link" width="900">
+  <img src="docs/images/overview.svg" alt="From the desktop plugin, the person's own buzz-meet CLI creates the meeting in their Google account and the link goes into their draft for them to send; from mobile or web, meet-bot creates it with a shared account and posts the link" width="900">
 </p>
 
 > *[Buzz](https://buzz.xyz/) puts people and AI agents in the same channels, and its huddles
@@ -46,7 +47,7 @@ sequenceDiagram
     autonumber
     actor P as Person
     participant B as Buzz app
-    participant L as buzz-meet (person's Mac)
+    participant L as buzz-meet (person's computer)
     participant S as meet-bot (server)
     participant G as Google Meet API
     participant C as Channel
@@ -58,13 +59,14 @@ sequenceDiagram
         G-->>L: meetingUri
         L-->>B: JSON with the link
         B->>B: link goes into the person's draft
-        P->>C: sends it (signed by them); plugin users see a "Join" card
-    else any client: !meet or /meet (built)
+        P->>C: sends it, signed by them
+        Note over C: plugin users also see a Join card
+    else any client: !meet or /meet (meet-bot)
         P->>C: "/meet Sprint review"
         C->>S: message event
         S->>G: spaces.create, as the shared account
         G-->>S: meetingUri
-        S->>C: "Google Meet for "Sprint review": https://meet.google.com/…"
+        S->>C: Google Meet for Sprint review, with the link
     end
 ```
 
@@ -134,6 +136,18 @@ You need a Buzz community, a Google Cloud project with the **Google Meet REST AP
 5. **Ask for a meeting.** In a channel: `/meet Sprint review`
 
 On a server, use [`deploy/meet-bot.service`](deploy/meet-bot.service) (systemd) or the [`Dockerfile`](Dockerfile).
+
+## Buzz desktop plugin
+
+<img align="right" src="plugin/icon.png" alt="" width="72">
+
+Adds a camera button to the Buzz composer. One click creates a meeting in **your own** Google account and puts `Google Meet: <link>` in your draft; you send it like any message. Meet links get a **Join** card, and **Settings → Google Meet** connects or disconnects your account.
+
+1. Install the [`buzz-meet` CLI](#buzz-meet-cli) and connect it once (`buzz-meet auth`), or connect later from Settings.
+2. In Buzz: **Settings → Plugins → Manage plugins → Add**, then this repository with the folder `plugin` (or **Browse** to a local checkout's `plugin/` folder).
+3. Review the access Buzz shows: the plugin may start `buzz-meet create`, `status`, `auth` and `logout`, and nothing else.
+
+Details, platforms and development: [`plugin/README.md`](plugin/README.md).
 
 ## `buzz-meet` CLI
 
@@ -219,25 +233,32 @@ This is a lab, not a product.
 **Built:**
 - `meet-bot` with `!meet`, `/meet` and mentions, link reuse, reconnect, `google-auth` and `keygen`.
 - `buzz-meet` CLI with `auth`, `create`, `status` and `logout`; keychain round trip, error classification and `logout` revocation checked on macOS.
-- Unit tests for command parsing, PKCE (RFC 7636 vector), ID-token email, client files, error classification and configuration.
+- Buzz desktop plugin: composer button, Settings card, Join card.
+- Unit tests for command parsing, PKCE (RFC 7636 vector), ID-token email, client files, error classification, configuration and the plugin's CLI bridge.
 
-- Buzz desktop plugin: composer button, Settings card, Join card; unit tests for the CLI bridge.
+**Exercised** on macOS with a real Google Workspace (Internal OAuth client) and Buzz desktop 1.0.11 in a test community:
+- `buzz-meet auth` and `create`: browser sign-in, Keychain storage, a live Meet space owned by the signed-in person.
+- The plugin: installed from a local folder, the composer button created a meeting, the link went into the draft and was sent, and the Join card was drawn.
 
-**Exercised:** `buzz-meet auth` and `create` against a real Google Workspace (Internal OAuth client) on macOS: browser sign-in, Keychain storage, and a live Meet space owned by the signed-in person.
+**Not yet exercised:** `meet-bot` against a live Buzz relay, and the plugin on Linux.
 
-**Not yet exercised:** the plugin inside the Buzz desktop app, and `meet-bot` against a live Buzz relay.
-
-**Next:** test in Buzz, then list the plugin in the [Buzz plugin directory](https://github.com/block/buzz-plugins) ([design](docs/design/per-user-meetings.md), phase 3).
+**Next:** prebuilt `buzz-meet` binaries in GitHub releases, then list the plugin in the [Buzz plugin directory](https://github.com/block/buzz-plugins) ([design](docs/design/per-user-meetings.md), phase 3).
 
 Related Buzz work: slash-command workflows ([#6786](https://github.com/block/buzz/pull/6786)), agent media sessions ([#10008](https://github.com/block/buzz/issues/10008)), video in huddles ([#6384](https://github.com/block/buzz/issues/6384)).
 
 ## Development
 
 ```bash
+# Rust: meet-bot and buzz-meet
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+
+# Plugin (Node 24, pnpm)
+cd plugin && pnpm install && pnpm test && pnpm build   # commit plugin.js with the source
 ```
+
+CI runs both on every push, on Linux and macOS, and fails if the committed `plugin.js` is out of date.
 
 Commits carry a DCO sign-off (`git commit -s`), as Buzz requires.
 

@@ -124,13 +124,26 @@ export function apply(ctx: Context) {
       disabled: disabled || busy,
       onClick: () => void start(),
     };
+    // Same control and props as Buzz's own composer tools (Voice Notes):
+    // the icon goes in `icon`, not in children.
     const IconButton = ui?.IconButton;
     return IconButton ? (
-      <IconButton size="sm" {...props}>
-        <VideoIcon />
-      </IconButton>
+      <IconButton size="sm" icon={<VideoIcon />} {...props} />
     ) : (
-      <button {...props}>
+      <button
+        {...props}
+        style={{
+          display: "inline-grid",
+          placeItems: "center",
+          width: "2rem",
+          height: "2rem",
+          padding: 0,
+          border: "none",
+          borderRadius: "999px",
+          background: "transparent",
+          color: "inherit",
+        }}
+      >
         <VideoIcon />
       </button>
     );
@@ -278,16 +291,44 @@ export function apply(ctx: Context) {
       id: "join",
       title: "Google Meet",
       matches: isMeetLink,
+      // Like Buzz's own web preview card: the whole card is the link. The host
+      // gets the click first (`open()`); when it doesn't take it, the link
+      // opens in the browser as any external link does.
       component: ({ url, open }: { url: string; open(): boolean }) => (
-        <div className="ui-card" style={{ padding: "var(--space-2) var(--space-panel-inset)" }}>
+        <a
+          className="ui-card"
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`Join Google Meet ${meetCode(url)}`}
+          onClick={(event) => {
+            if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && open())
+              event.preventDefault();
+          }}
+          style={{
+            display: "block",
+            padding: "var(--space-2) var(--space-panel-inset)",
+            color: "inherit",
+            textDecoration: "none",
+          }}
+        >
           <Row>
             <VideoIcon />
             <span style={{ flex: "1 1 auto" }}>
               <strong>Google Meet</strong> · {meetCode(url)}
             </span>
-            <button type="button" onClick={() => open()}>Join</button>
+            <span
+              aria-hidden="true"
+              style={{
+                padding: "0.35rem 0.9rem",
+                borderRadius: "999px",
+                border: "1px solid color-mix(in srgb, currentColor 25%, transparent)",
+              }}
+            >
+              Join
+            </span>
           </Row>
-        </div>
+        </a>
       ),
     });
   }
