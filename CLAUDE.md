@@ -5,4 +5,4 @@
 - Rust bot modelled on block/buzz `examples/countdown-bot`; `buzz-sdk` is a git dependency pinned to a block/buzz commit.
 - Before committing: `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`.
 - Docs in English. Nothing is posted to block/buzz without Renato's explicit approval; drafts live in docs/upstream/.
-- Planned v2: create meetings in the requester's own Google account (per-user OAuth linking via `!meet link`).
+- Planned v2 (see docs/design/per-user-meetings.md): `buzz-meet` CLI (per-user OAuth, token in OS keychain) + Buzz desktop plugin calling it, like the bundled GitHub plugin uses `gh`. meet-bot stays as mobile/web fallback. Path into Buzz: list in block/buzz-plugins sources.txt. Do NOT build server-side per-user OAuth.

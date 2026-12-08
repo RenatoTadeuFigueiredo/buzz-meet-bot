@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="buzz-meet logo">
+  <rect width="128" height="128" rx="28" fill="#131622"/>
+  <path d="M64 18l34 19.5v39L64 96 30 76.5v-39z" fill="none" stroke="#facc15" stroke-width="6" stroke-linejoin="round"/>
+  <rect x="40" y="48" width="34" height="30" rx="7" fill="#34a853"/>
+  <path d="M74 58l15-9v28l-15-9z" fill="#fbbc04"/>
+  <circle cx="98" cy="98" r="14" fill="#4285f4"/>
+  <path d="M92 98h12M98 92v12" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 310" role="img" aria-label="From the desktop plugin, the person's own buzz-meet CLI creates the meeting in their Google account and posts the link; from mobile or web, meet-bot creates it with a shared account and posts the link">
+  <style>
+    .box{fill:#f8fafc;stroke:#cbd5e1;stroke-width:1.5}
+    .accent{fill:#eef6ff;stroke:#4285f4;stroke-width:1.8}
+    .t{font:600 15px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;fill:#0f172a}
+    .s{font:13px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;fill:#475569}
+    .a{stroke:#64748b;stroke-width:2;fill:none;marker-end:url(#h)}
+    .d{stroke-dasharray:6 5}
+    .lbl{font:12px -apple-system,Segoe UI,Helvetica,Arial,sans-serif;fill:#334155}
+  </style>
+  <defs><marker id="h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#64748b"/></marker></defs>
+
+  <rect class="box" x="10" y="105" width="160" height="100" rx="14"/>
+  <text class="t" x="90" y="145" text-anchor="middle">Person in Buzz</text>
+  <text class="s" x="90" y="168" text-anchor="middle">“Google Meet” button</text>
+  <text class="s" x="90" y="186" text-anchor="middle">or !meet</text>
+
+  <rect class="accent" x="270" y="40" width="200" height="86" rx="14"/>
+  <text class="t" x="370" y="76" text-anchor="middle">buzz-meet (their Mac)</text>
+  <text class="s" x="370" y="99" text-anchor="middle">their token, their keychain</text>
+
+  <rect class="box" x="270" y="184" width="200" height="86" rx="14"/>
+  <text class="t" x="370" y="220" text-anchor="middle">meet-bot (server)</text>
+  <text class="s" x="370" y="243" text-anchor="middle">fallback: shared account</text>
+
+  <rect class="box" x="560" y="112" width="160" height="86" rx="14"/>
+  <text class="t" x="640" y="148" text-anchor="middle">Google Meet API</text>
+  <text class="s" x="640" y="171" text-anchor="middle">spaces.create</text>
+
+  <rect class="box" x="770" y="105" width="120" height="100" rx="14"/>
+  <text class="t" x="830" y="145" text-anchor="middle">Channel</text>
+  <text class="s" x="830" y="168" text-anchor="middle">everyone</text>
+  <text class="s" x="830" y="186" text-anchor="middle">clicks to join</text>
+
+  <path class="a" d="M170 135 C215 120 225 90 268 84"/>
+  <text class="lbl" x="168" y="86">desktop plugin</text>
+  <path class="a" d="M170 175 C215 190 225 222 268 226"/>
+  <text class="lbl" x="172" y="240">mobile / web</text>
+
+  <path class="a" d="M470 96 C515 104 525 130 558 140"/>
+  <text class="lbl" x="490" y="94">as the person</text>
+  <path class="a d" d="M470 214 C515 206 525 182 558 172"/>
+  <text class="lbl" x="482" y="226">as shared account</text>
+
+  <path class="a" d="M370 40 C370 8 830 8 830 103"/>
+  <text class="lbl" x="560" y="20">posts the link</text>
+  <path class="a" d="M370 270 C370 302 830 302 830 207"/>
+  <text class="lbl" x="560" y="298">posts the link</text>
+</svg>
