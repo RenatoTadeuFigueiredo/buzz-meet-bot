@@ -1,18 +1,46 @@
 {
   "id": "io.github.renatotadeufigueiredo.buzz-meet",
-  "name": "Google Meet",
+  "name": "Meet Links",
   "apiVersion": 1,
-  "description": "Start a Google Meet from the composer, hosted in your own Google account. Uses the buzz-meet CLI, which keeps your Google sign-in in the OS keychain.",
+  "description": "Start a Google Meet from the composer, hosted in your own Google account. Community plugin, not made by Google. Uses the buzz-meet CLI, which keeps your Google sign-in in the OS keychain.",
   "discovery": {
     "category": "communication",
-    "tags": ["meetings", "video", "google-meet"]
+    "tags": [
+      "meetings",
+      "video",
+      "google-meet"
+    ]
   },
   "host": {
     "processes": [
-      { "id": "create", "program": "buzz-meet", "args": ["create"] },
-      { "id": "status", "program": "buzz-meet", "args": ["status"] },
-      { "id": "auth", "program": "buzz-meet", "args": ["auth"] },
-      { "id": "logout", "program": "buzz-meet", "args": ["logout"] }
+      {
+        "id": "create",
+        "program": "buzz-meet",
+        "args": [
+          "create"
+        ]
+      },
+      {
+        "id": "status",
+        "program": "buzz-meet",
+        "args": [
+          "status"
+        ]
+      },
+      {
+        "id": "auth",
+        "program": "buzz-meet",
+        "args": [
+          "auth"
+        ]
+      },
+      {
+        "id": "logout",
+        "program": "buzz-meet",
+        "args": [
+          "logout"
+        ]
+      }
     ]
   }
 }

@@ -129,7 +129,7 @@ export async function runCli<T>(
     signal,
   }: { args?: readonly string[]; timeoutMs: number; signal?: AbortSignal },
 ): Promise<T> {
-  if (!spawn) throw new CliUnavailable("Google Meet needs the Buzz desktop app.");
+  if (!spawn) throw new CliUnavailable("Meet Links needs the Buzz desktop app.");
   signal?.throwIfAborted();
   let stdout = "";
   let stderr = "";

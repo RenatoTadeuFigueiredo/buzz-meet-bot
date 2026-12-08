@@ -1,4 +1,4 @@
-// Google Meet for Buzz: a composer button that creates a meeting in the
+// Meet Links for Buzz: a composer button that creates a Google Meet in the
 // person's own Google account and puts its link in the draft, a Settings card
 // to connect that account, and a card for Meet links in messages.
 //
@@ -55,28 +55,36 @@ export function apply(ctx: Context) {
   const notices = ctx.reflect.get("notices") as Notices | undefined;
   const ui = ctx.reflect.get("ui") as Ui | undefined;
 
-  function tell(title: string, description?: string) {
-    if (notices) void notices.show({ title, ...(description && { description }) });
+  /** Shows a notice; false on hosts without the optional `notices` service,
+   * so the caller can show the message itself. */
+  function tell(title: string, description?: string): boolean {
+    if (!notices) return false;
+    void notices.show({ title, ...(description && { description }) });
+    return true;
   }
 
-  function explain(error: unknown): { title: string; description: string } {
+  /** A notice for `error`; `failed` titles anything that isn't a known case. */
+  function explain(
+    error: unknown,
+    failed = "Could not create the meeting",
+  ): { title: string; description: string } {
     if (error instanceof CliUnavailable) {
       return {
         title: "Install buzz-meet to start meetings",
-        description: `${error.message} See github.com/RenatoTadeuFigueiredo/buzz-meet-bot.`,
+        description: `${error.message} Get it from github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases.`,
       };
     }
     if (error instanceof CliError && error.needsSignIn) {
       return {
         title: "Connect your Google account",
-        description: "Open Settings → Google Meet and choose Connect.",
+        description: "Open Settings → Meet Links and choose Connect Google account.",
       };
     }
     if (error instanceof DOMException && error.name === "TimeoutError") {
       return { title: "Google Meet took too long", description: "Try again." };
     }
     return {
-      title: "Could not create the meeting",
+      title: failed,
       description: error instanceof Error ? error.message : String(error),
     };
   }
@@ -93,10 +101,13 @@ export function apply(ctx: Context) {
 
   function MeetTool({ disabled, insertText, focus }: ComposerToolProps) {
     const [busy, setBusy] = React.useState(false);
-    const label = busy ? "Creating Google Meet…" : "Start a Google Meet";
+    // Shown on the button itself when the host has no `notices` service.
+    const [problem, setProblem] = React.useState<string>();
+    const label = busy ? "Creating Google Meet…" : (problem ?? "Start a Google Meet");
 
     async function start() {
       setBusy(true);
+      setProblem(undefined);
       try {
         const meeting = parseMeeting(
           await runCli(spawn, "create", { timeoutMs: CREATE_TIMEOUT_MS }),
@@ -106,11 +117,12 @@ export function apply(ctx: Context) {
         } else {
           // The composer moved on (another chat, or read-only) while we waited.
           await host.writeClipboardText?.(meeting.meetingUri);
-          tell("Meeting created", `${meeting.meetingUri} (copied to the clipboard)`);
+          if (!tell("Meeting created", `${meeting.meetingUri} (copied to the clipboard)`))
+            setProblem(`Meeting created and copied: ${meeting.meetingUri}`);
         }
       } catch (error) {
         const { title, description } = explain(error);
-        tell(title, description);
+        if (!tell(title, description)) setProblem(`${title}: ${description}`);
       } finally {
         setBusy(false);
       }
@@ -151,7 +163,7 @@ export function apply(ctx: Context) {
 
   ctx.conversation.registerTool({
     id: "start",
-    title: "Google Meet",
+    title: "Meet Links",
     order: 20,
     component: MeetTool,
   });
@@ -168,6 +180,8 @@ export function apply(ctx: Context) {
     const [status, setStatus] = React.useState<Status | "loading" | Error>("loading");
     const [clientFile, setClientFile] = React.useState("");
     const [working, setWorking] = React.useState<"auth" | "logout" | null>(null);
+    // The last Connect or Disconnect failure, shown in the card.
+    const [failure, setFailure] = React.useState<string>();
 
     const refresh = React.useCallback(async (signal?: AbortSignal) => {
       try {
@@ -190,6 +204,7 @@ export function apply(ctx: Context) {
 
     async function connect() {
       setWorking("auth");
+      setFailure(undefined);
       try {
         const path = clientFile.trim();
         await runCli<Status>(spawn, "auth", {
@@ -197,8 +212,8 @@ export function apply(ctx: Context) {
           timeoutMs: AUTH_TIMEOUT_MS,
         });
       } catch (error) {
-        const { title, description } = explain(error);
-        tell(error instanceof CliError && error.needsSignIn ? "Sign-in failed" : title, description);
+        const { title, description } = explain(error, "Could not connect Google");
+        setFailure(`${error instanceof CliError && error.needsSignIn ? "Sign-in failed" : title}: ${description}`);
       } finally {
         setWorking(null);
         void refresh();
@@ -207,11 +222,12 @@ export function apply(ctx: Context) {
 
     async function disconnect() {
       setWorking("logout");
+      setFailure(undefined);
       try {
         await runCli<Status>(spawn, "logout", { timeoutMs: STATUS_TIMEOUT_MS * 3 });
       } catch (error) {
-        const { title, description } = explain(error);
-        tell(title, description);
+        const { title, description } = explain(error, "Could not disconnect");
+        setFailure(`${title}: ${description}`);
       } finally {
         setWorking(null);
         void refresh();
@@ -229,16 +245,26 @@ export function apply(ctx: Context) {
     if (status === "loading") {
       return <section>{intro}<p>Checking…</p></section>;
     }
+    const failureNote = failure && <p role="alert">{failure}</p>;
+
+    if (status instanceof CliUnavailable) {
+      return (
+        <section>
+          {intro}
+          <p>{status.message}</p>
+          <p>
+            Install <code>buzz-meet</code> from{" "}
+            <code>github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases</code>, then reopen this
+            page.
+          </p>
+        </section>
+      );
+    }
     if (status instanceof Error) {
       return (
         <section>
           {intro}
-          <p>{explain(status).title}. {status.message}</p>
-          <p>
-            Install it with{" "}
-            <code>cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --bin buzz-meet</code>
-            , then reopen this page.
-          </p>
+          <p role="alert">Could not check your Google connection: {status.message}</p>
         </section>
       );
     }
@@ -252,6 +278,7 @@ export function apply(ctx: Context) {
               {working === "logout" ? "Disconnecting…" : "Disconnect"}
             </button>
           </Row>
+          {failureNote}
         </section>
       );
     }
@@ -275,13 +302,14 @@ export function apply(ctx: Context) {
             {working === "auth" ? "Finish signing in in your browser…" : "Connect Google account"}
           </button>
         </Row>
+        {failureNote}
       </section>
     );
   }
 
   ctx.settingsCards.register({
     id: SETTINGS_ID,
-    title: "Google Meet",
+    title: "Meet Links",
     component: GoogleMeetSettings,
   });
 
@@ -289,7 +317,7 @@ export function apply(ctx: Context) {
   if (typeof conversation.registerLinkPreview === "function") {
     conversation.registerLinkPreview({
       id: "join",
-      title: "Google Meet",
+      title: "Meet Links",
       matches: isMeetLink,
       // Like Buzz's own web preview card: the whole card is the link. The host
       // gets the click first (`open()`); when it doesn't take it, the link

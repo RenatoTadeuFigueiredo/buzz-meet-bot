@@ -257,6 +257,7 @@ async fn auth(
             ))
         }
     };
+    let previous = keystore::load()?;
     let scopes = [google::MEET_SCOPE, google::IDENTITY_SCOPES];
     let grant = google::authorize(&client_id, &client_secret, &scopes)
         .await
@@ -268,6 +269,16 @@ async fn auth(
         email: grant.email,
     };
     keystore::save(&creds)?;
+    // The new grant is saved; the one it replaces would stay valid at Google
+    // until it expires, so revoke it. Failure only costs a stale grant.
+    if let Some(old) = previous.filter(|old| old.refresh_token != creds.refresh_token) {
+        if let Err(e) = google::revoke(&old.refresh_token).await {
+            eprintln!(
+                "warning: could not revoke the previous Google connection ({e:#}); \
+                 remove it at https://myaccount.google.com/permissions"
+            );
+        }
+    }
     let who = creds.email.as_deref().unwrap_or("your Google account");
     Ok(Output {
         json: json!({ "connected": true, "email": creds.email, "store": keystore::location() }),
@@ -278,9 +289,22 @@ async fn auth(
 /// Read `client_id` and `client_secret` from a Google OAuth client JSON file
 /// (`{"installed": {...}}` for Desktop app clients).
 fn read_client_file(path: &std::path::Path) -> Result<(String, String), CliError> {
-    let text = std::fs::read_to_string(path)
+    // The Buzz plugin starts buzz-meet without a shell, so nothing expands `~`.
+    let path = expand_home(path, std::env::var_os("HOME").map(PathBuf::from));
+    let text = std::fs::read_to_string(&path)
         .map_err(|e| CliError::Usage(format!("reading {}: {e}", path.display())))?;
     parse_client_json(&text).map_err(|msg| CliError::Usage(format!("{}: {msg}", path.display())))
+}
+
+/// `~` or `~/…` becomes the home directory; any other path is left alone.
+fn expand_home(path: &std::path::Path, home: Option<PathBuf>) -> PathBuf {
+    let Some(home) = home else {
+        return path.to_path_buf();
+    };
+    match path.strip_prefix("~") {
+        Ok(rest) => home.join(rest),
+        Err(_) => path.to_path_buf(),
+    }
 }
 
 fn parse_client_json(text: &str) -> Result<(String, String), String> {
@@ -368,6 +392,32 @@ fn not_connected() -> CliError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tilde_paths_expand_to_home() {
+        let home = Some(PathBuf::from("/Users/ana"));
+        assert_eq!(
+            expand_home(std::path::Path::new("~/Downloads/c.json"), home.clone()),
+            PathBuf::from("/Users/ana/Downloads/c.json")
+        );
+        assert_eq!(
+            expand_home(std::path::Path::new("~"), home.clone()),
+            PathBuf::from("/Users/ana")
+        );
+        assert_eq!(
+            expand_home(std::path::Path::new("/tmp/~x.json"), home.clone()),
+            PathBuf::from("/tmp/~x.json")
+        );
+        // `~bob/…` (another user's home) is not supported: left as is.
+        assert_eq!(
+            expand_home(std::path::Path::new("~bob/c.json"), home),
+            PathBuf::from("~bob/c.json")
+        );
+        assert_eq!(
+            expand_home(std::path::Path::new("~/c.json"), None),
+            PathBuf::from("~/c.json")
+        );
+    }
 
     #[test]
     fn desktop_client_file_is_parsed() {

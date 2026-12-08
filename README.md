@@ -141,9 +141,11 @@ On a server, use [`deploy/meet-bot.service`](deploy/meet-bot.service) (systemd) 
 
 <img align="right" src="plugin/icon.png" alt="" width="72">
 
-Adds a camera button to the Buzz composer. One click creates a meeting in **your own** Google account and puts `Google Meet: <link>` in your draft; you send it like any message. Meet links get a **Join** card, and **Settings → Google Meet** connects or disconnects your account.
+**Meet Links** adds a camera button to the Buzz composer. One click creates a meeting in **your own** Google account and puts `Google Meet: <link>` in your draft; you send it like any message. Meet links get a **Join** card, and **Settings → Meet Links** connects or disconnects your account. It is a community plugin, not made or endorsed by Google or Block.
 
-1. Install the [`buzz-meet` CLI](#buzz-meet-cli) and connect it once (`buzz-meet auth`), or connect later from Settings.
+<img src="plugin/demo/join-card.png" alt="A sent Google Meet link in Buzz, with the plugin's Join card below it" width="540">
+
+1. [Install the `buzz-meet` CLI](#install-buzz-meet) and connect it once (`buzz-meet auth`), or connect later from Settings.
 2. In Buzz: **Settings → Plugins → Manage plugins → Add**, then this repository with the folder `plugin` (or **Browse** to a local checkout's `plugin/` folder).
 3. Review the access Buzz shows: the plugin may start `buzz-meet create`, `status`, `auth` and `logout`, and nothing else.
 
@@ -153,10 +155,23 @@ Details, platforms and development: [`plugin/README.md`](plugin/README.md).
 
 Creates meetings in **your own** Google account. It is the piece the [Buzz desktop plugin](plugin/) calls, the way Buzz's bundled GitHub plugin calls `gh`, and it works on its own too.
 
-```bash
-cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --bin buzz-meet
+### Install buzz-meet
 
-buzz-meet auth --client-file client_secret_….json   # once: browser sign-in, saved in your keychain
+Prebuilt for macOS and Linux in [Releases](https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases):
+
+```sh
+V=v0.1.0
+T=aarch64-apple-darwin   # Intel Mac: x86_64-apple-darwin · Linux: x86_64-unknown-linux-gnu or aarch64-unknown-linux-gnu
+curl -fsSL "https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases/download/$V/buzz-meet-$V-$T.tar.gz" | tar -xz
+sudo install "buzz-meet-$V-$T/buzz-meet" /usr/local/bin/
+```
+
+Checksums are in the release's `SHA256SUMS`. With Rust instead: `cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --tag v0.1.0 --bin buzz-meet`.
+
+### Use
+
+```bash
+buzz-meet auth --client-file ~/Downloads/client_secret_….json   # once: browser sign-in, saved in your keychain
 buzz-meet create --topic "Sprint review"
 ```
 
@@ -170,6 +185,8 @@ buzz-meet create --topic "Sprint review"
 | `buzz-meet create` | New meeting; `--topic`, `--access open\|trusted\|restricted` |
 | `buzz-meet status` | Which account is connected |
 | `buzz-meet logout` | Revokes at Google and deletes the keychain entry |
+
+Running `auth` again replaces the connection and revokes the previous one at Google.
 
 Output is JSON by default; add `--format text` for a plain line (`create` then prints only the link). Errors go to stderr as `{"error","message","retryable"}`, with exit code 1 (usage), 2 (network or Google), 3 (not connected or sign-in expired) or 4 (other), the same contract as Buzz's own `buzz` CLI.
 
@@ -238,11 +255,15 @@ This is a lab, not a product.
 
 **Exercised** on macOS with a real Google Workspace (Internal OAuth client) and Buzz desktop 1.0.11 in a test community:
 - `buzz-meet auth` and `create`: browser sign-in, Keychain storage, a live Meet space owned by the signed-in person.
-- The plugin: installed from a local folder, the composer button created a meeting, the link went into the draft and was sent, and the Join card was drawn.
+- The plugin: installed from a local folder, the composer button created a meeting, the link went into the draft and was sent, and the Join card opened the meeting in the browser.
 
 **Not yet exercised:** `meet-bot` against a live Buzz relay, and the plugin on Linux.
 
-**Next:** prebuilt `buzz-meet` binaries in GitHub releases, then list the plugin in the [Buzz plugin directory](https://github.com/block/buzz-plugins) ([design](docs/design/per-user-meetings.md), phase 3).
+**Released:** [v0.1.0](https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases/tag/v0.1.0), with prebuilt `buzz-meet` and `meet-bot` for macOS and Linux.
+
+**Next:** list the plugin in the [Buzz plugin directory](https://github.com/block/buzz-plugins) ([design](docs/design/per-user-meetings.md), phase 3).
+
+Buzz's Settings shows a generic icon for every plugin that isn't bundled with the app, so this plugin's `icon.png` is packaged but not drawn there yet.
 
 Related Buzz work: slash-command workflows ([#6786](https://github.com/block/buzz/pull/6786)), agent media sessions ([#10008](https://github.com/block/buzz/issues/10008)), video in huddles ([#6384](https://github.com/block/buzz/issues/6384)).
 

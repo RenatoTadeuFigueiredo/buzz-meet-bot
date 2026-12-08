@@ -72,7 +72,7 @@ sequenceDiagram
     participant R as Buzz relay
     actor T as Teammates
 
-    P->>C: click "Google Meet" (optional topic)
+    P->>C: click the Meet Links camera button
     C->>CLI: run "buzz-meet create"
     CLI->>M: spaces.create (person's own token)
     M-->>CLI: meetingUri
