@@ -1,10 +1,10 @@
 ---
-title: "Buzz + Google Meet — Integration Options"
+title: "Buzz and Google Meet: integration options"
 author: "Renato Figueiredo"
 date: "8 December 2026"
 ---
 
-# Buzz + Google Meet — Integration Options
+# Buzz and Google Meet: integration options
 
 *As of 8 December 2026 · Prepared by Renato Figueiredo*
 
@@ -30,12 +30,12 @@ Searched on 8 December 2026 across Buzz issues and pull requests (all states), G
 
 | Item | What it is | Status | Relevance |
 |---|---|---|---|
-| [Buzz PR #6786](https://github.com/block/buzz/pull/6786) — user-defined slash command macros | Adds a `slash_command` workflow trigger, with `{{trigger.args}}` for the text after the command | Open since 25 Aug 2026; no reviews | If merged, `/meet` becomes a real slash command instead of a message filter |
-| [Buzz issue #6785](https://github.com/block/buzz/issues/6785) — slash-command workflow macros | The feature request behind PR #6786 | Open; no comments | Place to signal demand |
-| [Buzz issue #6384](https://github.com/block/buzz/issues/6384) — video in huddles | Native video request; lists "keep using Zoom/Meet/Jitsi alongside Buzz" as the current workaround | Open since 20 Aug 2026; 5 comments | Native video would reduce the need for Meet |
-| [Buzz issue #10008](https://github.com/block/buzz/issues/10008) — agent media sessions | Proposes a standard way for an external service to announce a live audio/video room in a channel | Open since 29 Nov 2026; no comments | Closest design to a Meet room announced in a channel |
-| [Buzz issue #3227](https://github.com/block/buzz/issues/3227) — app-integration agents | RFC for installing an agent that carries an app's own tools and scoped credentials | Open; 2 comments | Would allow a packaged "Meet agent" |
-| [Buzz PR #1382](https://github.com/block/buzz/pull/1382) — Google Calendar integration | Desktop OAuth to Google Calendar, events in the sidebar | Closed for inactivity on 25 Jul 2026, not merged | Shows interest in Google integrations; no Meet link creation |
+| [Buzz PR #6786](https://github.com/block/buzz/pull/6786): user-defined slash command macros | Adds a `slash_command` workflow trigger, with `{{trigger.args}}` for the text after the command | Open since 25 Aug 2026; no reviews | If merged, `/meet` becomes a real slash command instead of a message filter |
+| [Buzz issue #6785](https://github.com/block/buzz/issues/6785): slash-command workflow macros | The feature request behind PR #6786 | Open; no comments | Place to signal demand |
+| [Buzz issue #6384](https://github.com/block/buzz/issues/6384): video in huddles | Native video request; lists "keep using Zoom/Meet/Jitsi alongside Buzz" as the current workaround | Open since 20 Aug 2026; 5 comments | Native video would reduce the need for Meet |
+| [Buzz issue #10008](https://github.com/block/buzz/issues/10008): agent media sessions | Proposes a standard way for an external service to announce a live audio/video room in a channel | Open since 29 Nov 2026; no comments | Closest design to a Meet room announced in a channel |
+| [Buzz issue #3227](https://github.com/block/buzz/issues/3227): app-integration agents | RFC for installing an agent that carries an app's own tools and scoped credentials | Open; 2 comments | Would allow a packaged "Meet agent" |
+| [Buzz PR #1382](https://github.com/block/buzz/pull/1382): Google Calendar integration | Desktop OAuth to Google Calendar, events in the sidebar | Closed for inactivity on 25 Jul 2026, not merged | Shows interest in Google integrations; no Meet link creation |
 | [Hermes google-meet plugin](https://github.com/NousResearch/hermes-official-plugins/tree/main/google-meet) (official) | Lets the Hermes agent join a given Meet URL, transcribe captions and speak in the call | Official plugin, v0.4.0; several open bug reports | Does not create meetings; complements a `/meet` link by sending a note-taking agent into the call |
 
 ## Options compared
@@ -46,7 +46,7 @@ Searched on 8 December 2026 across Buzz issues and pull requests (all states), G
 | B. Buzz workflow + Apps Script | Typing `/meet` triggers a workflow that calls an Apps Script web app, which creates a Meet space and returns the link; the workflow posts it to the channel | About 1 hour | One workflow per channel; untested redirect handling (see Risks) |
 | C. Hermes skill | Hermes, already connected to Buzz, gets a skill that creates a Meet space or Calendar event and posts the link when mentioned (for example `@hermes meet`) | Half a day | Triggered by a mention, not a bare `/meet`; depends on Hermes server credentials |
 
-## Option B — step by step
+## Option B, step by step
 
 ### 1. Google side: Apps Script web app
 

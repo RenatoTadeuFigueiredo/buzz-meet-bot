@@ -1,9 +1,9 @@
-// Meet Links for Buzz: a composer button that creates a Google Meet in the
-// person's own Google account and puts its link in the draft, a Settings card
-// to connect that account, and a card for Meet links in messages.
+// Meet Links for Buzz. A composer button creates a Google Meet in the person's
+// own Google account and sends its link to the conversation. A Settings card
+// connects that account, and Meet links in messages get a Join card.
 //
-// The person sends the message themselves, so it is signed by them and every
-// client, including mobile and web without this plugin, sees a plain link.
+// The link goes out as the person's own message, so it is signed by them and
+// every client, mobile and web included, sees a plain link.
 import type {
   ComposerToolProps,
   Context,
@@ -20,6 +20,7 @@ import {
   runCli,
   type Status,
 } from "./cli.ts";
+import { postMessage, type Messages } from "./post.ts";
 
 export const inject = ["react", "conversation", "settingsCards", "host"];
 
@@ -99,11 +100,18 @@ export function apply(ctx: Context) {
     );
   }
 
-  function MeetTool({ disabled, insertText, focus }: ComposerToolProps) {
+  function MeetTool({
+    disabled,
+    insertText,
+    focus,
+    session,
+    channelId,
+    threadRootId,
+  }: ComposerToolProps) {
     const [busy, setBusy] = React.useState(false);
     // Shown on the button itself when the host has no `notices` service.
     const [problem, setProblem] = React.useState<string>();
-    const label = busy ? "Creating Google Meet…" : (problem ?? "Start a Google Meet");
+    const label = busy ? "Creating Google Meet…" : (problem ?? "Start a Google Meet and send the link");
 
     async function start() {
       setBusy(true);
@@ -112,14 +120,30 @@ export function apply(ctx: Context) {
         const meeting = parseMeeting(
           await runCli(spawn, "create", { timeoutMs: CREATE_TIMEOUT_MS }),
         );
-        if (insertText(draftText(meeting))) {
-          focus();
-        } else {
-          // The composer moved on (another chat, or read-only) while we waited.
-          await host.writeClipboardText?.(meeting.meetingUri);
-          if (!tell("Meeting created", `${meeting.meetingUri} (copied to the clipboard)`))
-            setProblem(`Meeting created and copied: ${meeting.meetingUri}`);
+        const text = draftText(meeting);
+        // Where the person clicked, even if they moved on while Google answered.
+        const to = {
+          channelId,
+          threadRootId,
+          channelType: session.channels.get?.(channelId)?.channelType,
+        };
+        let sent = false;
+        try {
+          sent = await postMessage(session.messages as Messages | undefined, to, text);
+        } catch {
+          // The host refused the message (a read-only channel, say). The
+          // meeting exists, so hand the link over below instead of losing it.
         }
+        if (sent) return;
+        // A host that doesn't let tools send gets the link in the draft.
+        if (insertText(text)) {
+          focus();
+          return;
+        }
+        // The composer moved on (another chat, or read-only) while we waited.
+        await host.writeClipboardText?.(meeting.meetingUri);
+        if (!tell("Meeting created", `${meeting.meetingUri} (copied to the clipboard)`))
+          setProblem(`Meeting created and copied: ${meeting.meetingUri}`);
       } catch (error) {
         const { title, description } = explain(error);
         if (!tell(title, description)) setProblem(`${title}: ${description}`);

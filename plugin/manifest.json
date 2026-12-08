@@ -2,7 +2,7 @@
   "id": "io.github.renatotadeufigueiredo.buzz-meet",
   "name": "Meet Links",
   "apiVersion": 1,
-  "description": "Start a Google Meet from the composer, hosted in your own Google account. Community plugin, not made by Google. Uses the buzz-meet CLI, which keeps your Google sign-in in the OS keychain.",
+  "description": "Start a Google Meet from the composer, hosted in your own Google account, and send the link to the conversation. A community plugin, not made by Google. It uses the buzz-meet command, which keeps your Google sign-in in the system keychain.",
   "discovery": {
     "category": "communication",
     "tags": [

@@ -1,16 +1,15 @@
 tagline: Start a Google Meet from the composer, hosted in your own Google account
 description: |
-  Adds a Google Meet button to the composer. One click creates a meeting in
-  your own Google account and puts its link in your draft; you send it like
-  any message, so everyone in the conversation can join, including people on
-  Buzz mobile and web. Meet links in messages get a Join card.
+  Adds a camera button to the composer. One click creates a meeting in your
+  own Google account and sends its link to the conversation as your message,
+  so everyone there can join, including people on Buzz mobile and web. Meet
+  links in messages get a Join card.
 
-  The plugin holds no Google token. It calls the buzz-meet command on your
-  computer, which keeps your sign-in in the macOS Keychain or the Linux
+  The plugin doesn't hold any Google token. It runs the buzz-meet command on
+  your computer, which keeps your sign-in in the macOS Keychain or the Linux
   Secret Service, the same way Buzz's GitHub plugin uses gh.
 
-  Meet Links is a community plugin. It is not made or endorsed by Google or
-  Block.
+  Meet Links is a community plugin. Google and Block have nothing to do with it.
 category: communication
 tags: [meetings, video, google-meet]
 demo:
@@ -18,13 +17,13 @@ demo:
     - { src: demo/join-card.png, caption: A sent Meet link with its Join card }
 setup:
   - title: Install buzz-meet
-    detail: The command that signs in to Google and creates the meetings. Download it for macOS or Linux from the repository's releases, or build it with Rust.
+    detail: The command that signs in to Google and creates the meetings. There are prebuilt binaries for macOS and Linux in the repository's releases, or you can build it with Rust.
     command: cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --tag v0.1.0 --bin buzz-meet
   - title: Get your organisation's OAuth client file
-    detail: A Google Cloud OAuth client of type Desktop app, with the Google Meet REST API enabled. One per organisation; everyone signs in with their own account.
+    detail: A Google Cloud OAuth client of type Desktop app, with the Google Meet REST API enabled. One per organisation is enough, since everyone signs in with their own account.
   - title: Connect Google
     detail: Settings → Meet Links → Connect Google account, then sign in in your browser.
   - title: Start a meeting
-    detail: Click the camera button in the composer, then send.
+    detail: Click the camera button in the composer. The link is sent to the conversation for you.
 links:
   docs: https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/tree/main/plugin#readme

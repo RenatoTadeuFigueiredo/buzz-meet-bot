@@ -16,4 +16,4 @@ steps:
   - id: post
     if: 'str_contains(steps_meet_output_body, "https://meet.google.com/")'
     action: send_message
-    text: 'Google Meet: {{steps.meet.output.body}} — click to join.'
+    text: 'Google Meet: {{steps.meet.output.body}}'

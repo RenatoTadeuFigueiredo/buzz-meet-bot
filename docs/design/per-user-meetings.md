@@ -1,6 +1,6 @@
 # Design: meetings owned by the person who asked
 
-*Status: phases 1–2 built, not yet tried in the Buzz app · 8 December 2026*
+*Status: phases 1 and 2 built and tried in the Buzz desktop app · 9 December 2026*
 
 ## Goal
 
@@ -77,9 +77,9 @@ sequenceDiagram
     CLI->>M: spaces.create (person's own token)
     M-->>CLI: meetingUri
     CLI-->>C: {"type": "buzz.meet/v1", "meetingUri": "...", "owner": "person@company.com"}
-    C->>R: message with link + message-data card
+    C->>R: "Google Meet: link", sent as the person
     R-->>T: message in channel
-    T->>T: "Join Google Meet" card, or plain link without the plugin
+    T->>T: Join card with the plugin, plain link without it
 ```
 
 ### Components
@@ -94,7 +94,7 @@ The Google code in `src/google.rs` (token refresh, PKCE loopback flow, `spaces.c
 
 ### Message format
 
-The message is the plain text `Google Meet: <link>`, typed into the person's draft. Every client can use it; clients with the plugin draw a Join card for the link. `buzz-meet create` prints a typed record (`"type": "buzz.meet/v1"`, provider, link, owner) that a future `message-data` card could carry.
+The message is the plain text `Google Meet: <link>`, sent as the person's own message. Every client can use it; clients with the plugin draw a Join card for the link. `buzz-meet create` prints a typed record (`"type": "buzz.meet/v1"`, provider, link, owner) that a future `message-data` card could carry.
 
 If Buzz accepts agent media sessions ([#10008](https://github.com/block/buzz/issues/10008)), the same record maps onto its session-started event, and Buzz clients could show the meeting next to the huddle indicator.
 
@@ -108,7 +108,7 @@ If Buzz accepts agent media sessions ([#10008](https://github.com/block/buzz/iss
 
 ## Open questions to verify
 
-1. **Posting from a plugin.** Settled: a composer tool gets `insertText`, so the plugin puts the link in the draft and the person sends it. The message is signed by them, and no `message-data` tag is needed: the Join card comes from a link preview for `meet.google.com`.
+1. **Posting from a plugin.** Settled: a composer tool gets the composer session, so the plugin sends the link with `session.messages.send` (or `reply` in a thread), as Buzz's GitHub plugin does for Resolve. The message is signed by the person. Hosts that don't offer sending get the link in the draft through `insertText`. No `message-data` tag is needed: the Join card comes from a link preview for `meet.google.com`.
 2. **Command deadline.** Settled: the plugin uses `host.spawn` (no 5-second limit), as the GitHub plugin does for `gh`, with its own deadlines (45 s for `create`, 5.5 min for `auth`).
 3. **A real `/meet` in the composer.** No plugin API for slash commands was found; the composer button covers it until Buzz offers one (see [#6786](https://github.com/block/buzz/pull/6786)).
 4. **Windows.** The CLI stores credentials in the macOS Keychain and the Linux Secret Service, as Buzz's own CLI does; Windows is not supported yet.

@@ -27,7 +27,7 @@ pub fn prefix_command(content: &str) -> Option<MeetRequest> {
     })
 }
 
-/// `@Meet Bot meet [topic]` — only used when the message tags the bot's pubkey.
+/// `@Meet Bot meet [topic]`, used only when the message tags the bot's pubkey.
 ///
 /// The bot's own mention text (`@Meet Bot`) is skipped, so the word "Meet" in
 /// the bot's name is not mistaken for the command.
@@ -67,7 +67,7 @@ pub fn reply_text(meeting_uri: &str, request: &MeetRequest, reused: bool) -> Str
     if reused {
         format!("{what} (already started in this channel): {meeting_uri}")
     } else {
-        format!("{what}: {meeting_uri} — click to join.")
+        format!("{what}: {meeting_uri}")
     }
 }
 
@@ -155,7 +155,7 @@ mod tests {
         };
         assert_eq!(
             reply_text(uri, &plain, false),
-            "Google Meet: https://meet.google.com/abc-defg-hij — click to join."
+            "Google Meet: https://meet.google.com/abc-defg-hij"
         );
         assert_eq!(
             reply_text(uri, &topic, true),

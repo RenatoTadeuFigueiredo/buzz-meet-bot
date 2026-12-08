@@ -94,6 +94,22 @@ async function runCli(spawn, id, { args = [], timeoutMs, signal }) {
 		abort.removeEventListener("abort", stop);
 	}
 }
+// src/post.ts
+/**
+* Sends `content` to `to`. Returns false when this host doesn't let the tool
+* send, so the caller can put the text in the draft instead. Errors from the
+* host are thrown.
+*/
+async function postMessage(messages, to, content) {
+	if (to.threadRootId && to.channelType !== "solo") {
+		if (typeof messages?.reply !== "function") return false;
+		await messages.reply(to.channelId, to.threadRootId, content);
+		return true;
+	}
+	if (typeof messages?.send !== "function") return false;
+	await messages.send(to.channelId, content);
+	return true;
+}
 // src/index.tsx
 var inject = [
 	"react",
@@ -159,20 +175,32 @@ function apply(ctx) {
 			rx: "2"
 		}), /* @__PURE__ */ React.createElement("path", { d: "M16 10l6-3v10l-6-3z" }));
 	}
-	function MeetTool({ disabled, insertText, focus }) {
+	function MeetTool({ disabled, insertText, focus, session, channelId, threadRootId }) {
 		const [busy, setBusy] = React.useState(false);
 		const [problem, setProblem] = React.useState();
-		const label = busy ? "Creating Google Meet…" : problem ?? "Start a Google Meet";
+		const label = busy ? "Creating Google Meet…" : problem ?? "Start a Google Meet and send the link";
 		async function start() {
 			setBusy(true);
 			setProblem(void 0);
 			try {
 				const meeting = parseMeeting(await runCli(spawn, "create", { timeoutMs: CREATE_TIMEOUT_MS }));
-				if (insertText(draftText(meeting))) focus();
-				else {
-					await host.writeClipboardText?.(meeting.meetingUri);
-					if (!tell("Meeting created", `${meeting.meetingUri} (copied to the clipboard)`)) setProblem(`Meeting created and copied: ${meeting.meetingUri}`);
+				const text = draftText(meeting);
+				const to = {
+					channelId,
+					threadRootId,
+					channelType: session.channels.get?.(channelId)?.channelType
+				};
+				let sent = false;
+				try {
+					sent = await postMessage(session.messages, to, text);
+				} catch {}
+				if (sent) return;
+				if (insertText(text)) {
+					focus();
+					return;
 				}
+				await host.writeClipboardText?.(meeting.meetingUri);
+				if (!tell("Meeting created", `${meeting.meetingUri} (copied to the clipboard)`)) setProblem(`Meeting created and copied: ${meeting.meetingUri}`);
 			} catch (error) {
 				const { title, description } = explain(error);
 				if (!tell(title, description)) setProblem(`${title}: ${description}`);
