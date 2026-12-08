@@ -19,7 +19,9 @@ pub const ACCOUNT: &str = "google";
 pub enum KeystoreError {
     /// No keychain could be reached, or it refused the operation.
     #[error(
-        "no OS keychain is reachable ({0}); on Linux start a Secret Service such as \
+        "the OS keychain refused access or could not be reached ({0}). On macOS this \
+         happens after buzz-meet is updated: run `buzz-meet status` in Terminal once \
+         and choose Always Allow. On Linux, start a Secret Service such as \
          gnome-keyring. buzz-meet never writes Google credentials to files."
     )]
     Unavailable(String),

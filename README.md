@@ -125,6 +125,8 @@ The client file is an OAuth client of type **Desktop app**, downloaded from Goog
 
 Your sign-in is kept in the macOS Keychain, or on Linux in the Secret Service keyring (gnome-keyring or KWallet). It is never written to a file. Windows isn't supported yet.
 
+After you update `buzz-meet` on macOS, the Keychain asks once whether the new version may read your sign-in. If the plugin reports a keychain error instead, run `buzz-meet status` in Terminal and choose **Always Allow**.
+
 ## meet-bot
 
 `meet-bot` is for people on Buzz mobile and web, where plugins don't run. You add it to a channel and it answers `!meet`, `/meet` or `@Meet Bot meet`, optionally with a topic, by posting a Meet link and mentioning whoever asked. If two people ask in the same channel within two minutes, they both get the same link. Its meetings belong to one shared Google account, so pick a dedicated one such as `meet-bot@your-company.com`.
