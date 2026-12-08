@@ -193,11 +193,11 @@ This is a lab project, not a product.
 What has been tried for real, on macOS with a Google Workspace account (Internal OAuth client) and Buzz desktop 1.0.11 in a test community:
 
 - `buzz-meet auth` and `create`: browser sign-in, Keychain storage, and a live Meet room owned by the person who signed in.
-- The plugin: the camera button created a meeting and put the link in the draft, and clicking the Join card opened the meeting in the browser. Sending the link straight to the conversation is newer and still needs a run in the app.
+- The plugin: the camera button created a meeting and sent the link to the conversation, both in a channel and inside a thread, and clicking the Join card opened the meeting in the browser.
 
 Not tried yet: `meet-bot` against a live Buzz relay, and anything on Linux.
 
-Next up is the v0.1.0 release with prebuilt binaries, and then a listing in the [Buzz plugin directory](https://github.com/block/buzz-plugins).
+[v0.1.0](https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases/tag/v0.1.0) is out with prebuilt binaries for macOS and Linux. Next up is a listing in the [Buzz plugin directory](https://github.com/block/buzz-plugins).
 
 One known gap: Buzz's Settings shows a generic icon for every plugin that doesn't ship with the app, so the plugin's `icon.png` is packaged but not shown there yet.
 
