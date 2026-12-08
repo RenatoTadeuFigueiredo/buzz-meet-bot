@@ -21,3 +21,24 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+
+  plugin:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: plugin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: plugin/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24 # same major as block/buzz-app and block/buzz-plugins
+          cache: pnpm
+          cache-dependency-path: plugin/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm build
+      # Buzz runs the committed plugin.js, so it must match the source.
+      - run: git diff --exit-code -- plugin.js

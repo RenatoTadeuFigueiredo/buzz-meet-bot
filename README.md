@@ -18,6 +18,7 @@
   <a href="#features">Features</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#buzz-meet-cli">CLI</a> ·
+  <a href="plugin/">Plugin</a> ·
   <a href="#repository-layout">Layout</a> ·
   <a href="docs/design/per-user-meetings.md">Design</a> ·
   <a href="#status">Status</a>
@@ -50,12 +51,14 @@ sequenceDiagram
     participant G as Google Meet API
     participant C as Channel
 
-    alt desktop, with the plugin (CLI built, plugin planned)
-        P->>B: click "Google Meet"
-        B->>L: buzz-meet create --json
+    alt desktop, with the plugin
+        P->>B: click the Google Meet button
+        B->>L: buzz-meet create
         L->>G: spaces.create, as the person
         G-->>L: meetingUri
-        B->>C: message with the link and a "Join" card
+        L-->>B: JSON with the link
+        B->>B: link goes into the person's draft
+        P->>C: sends it (signed by them); plugin users see a "Join" card
     else any client: !meet or /meet (built)
         P->>C: "/meet Sprint review"
         C->>S: message event
@@ -79,7 +82,7 @@ When two people ask within two minutes in the same channel, both get the same li
 
 ### The person who asks is the host
 
-`buzz-meet create` makes the meeting in the requester's own Google account; the desktop plugin (planned) will call it from a button in the composer. They can admit guests, and the meeting shows in their own Meet history.
+The [desktop plugin](plugin/) adds a camera button to the composer. It runs `buzz-meet create`, which makes the meeting in the requester's own Google account, and puts the link in their draft. They send it themselves, so the message is theirs. They can admit guests, and the meeting shows in their own Meet history.
 
 ### No server holding everyone's credentials
 
@@ -134,7 +137,7 @@ On a server, use [`deploy/meet-bot.service`](deploy/meet-bot.service) (systemd) 
 
 ## `buzz-meet` CLI
 
-Creates meetings in **your own** Google account. It is the piece the Buzz desktop plugin will call, the way Buzz's bundled GitHub plugin calls `gh`, and it works on its own too.
+Creates meetings in **your own** Google account. It is the piece the [Buzz desktop plugin](plugin/) calls, the way Buzz's bundled GitHub plugin calls `gh`, and it works on its own too.
 
 ```bash
 cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --bin buzz-meet
@@ -181,6 +184,7 @@ Credentials stay in the **macOS Keychain** or, on Linux, the **Secret Service** 
 | [`src/bin/meet-bot.rs`](src/bin/meet-bot.rs) | The relay bot (`buzz.rs`, `commands.rs`, `config.rs`) |
 | [`src/bin/buzz-meet.rs`](src/bin/buzz-meet.rs) | The per-person CLI (`keystore.rs` for the keychain) |
 | [`src/google.rs`](src/google.rs) | Shared: Google OAuth (PKCE, refresh, revoke) and Meet `spaces.create` |
+| [`plugin/`](plugin/) | Buzz desktop plugin (TypeScript, from Buzz's plugin template): composer button, Settings card, Join card |
 | [`docs/design/per-user-meetings.md`](docs/design/per-user-meetings.md) | How meetings get owned by the requester: options, flows, security, phases |
 | [`docs/research.md`](docs/research.md) | What Buzz, Google and Hermes offer today, with sources |
 | [`docs/upstream/`](docs/upstream/) | Drafts for the Buzz project (not posted yet) |
@@ -205,6 +209,7 @@ So that Buzz can adopt any of this without rework, the crate follows [block/buzz
 | `buzz-cli`: clap, JSON output, JSON errors, exit codes 1/2/3/4 | Same contract in `buzz-meet` |
 | `buzz-cli`: secrets in the OS keychain via `keyring =3.6.3`, never in files | Same crate, version and features |
 | No `unsafe`, no `unwrap`/`expect` in production paths, docs on public API (`missing_docs`) | Enforced |
+| Plugin: Buzz's plugin template (Vite, classic JSX, `@buzz/author` types, Node 24), host access declared per process, optional services feature-detected | Same; `check-plugin` from block/buzz-plugins passes |
 | DCO sign-off, Conventional Commits, Apache-2.0 | Same |
 
 ## Status
@@ -216,9 +221,11 @@ This is a lab, not a product.
 - `buzz-meet` CLI with `auth`, `create`, `status` and `logout`; keychain round trip, error classification and `logout` revocation checked on macOS.
 - Unit tests for command parsing, PKCE (RFC 7636 vector), ID-token email, client files, error classification and configuration.
 
-**Not yet exercised:** a run against a live Buzz relay, and a real Google project end to end.
+- Buzz desktop plugin: composer button, Settings card, Join card; unit tests for the CLI bridge.
 
-**Planned:** the Buzz desktop plugin that calls `buzz-meet` ([design](docs/design/per-user-meetings.md), phase 2).
+**Not yet exercised:** a run inside the Buzz desktop app, against a live Buzz relay, and with a real Google project end to end.
+
+**Next:** test in Buzz, then list the plugin in the [Buzz plugin directory](https://github.com/block/buzz-plugins) ([design](docs/design/per-user-meetings.md), phase 3).
 
 Related Buzz work: slash-command workflows ([#6786](https://github.com/block/buzz/pull/6786)), agent media sessions ([#10008](https://github.com/block/buzz/issues/10008)), video in huddles ([#6384](https://github.com/block/buzz/issues/6384)).
 

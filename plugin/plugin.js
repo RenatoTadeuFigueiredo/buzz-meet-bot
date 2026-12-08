@@ -1,0 +1,294 @@
+// src/cli.ts
+/** `buzz-meet` cannot run here: no desktop, or it isn't installed. */
+var CliUnavailable = class extends Error {};
+/** `buzz-meet` ran and reported a failure. */
+var CliError = class extends Error {
+	/** The CLI's category, such as `auth_error` or `network_error`. */
+	category;
+	retryable;
+	constructor(message, category, retryable) {
+		super(message);
+		this.category = category;
+		this.retryable = retryable;
+	}
+	/** No Google account is connected, or its sign-in expired. */
+	get needsSignIn() {
+		return this.category === "auth_error";
+	}
+};
+var MEET_URL = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/;
+/** Turn one finished run into its JSON answer, or throw what went wrong. */
+function parseOutput(output) {
+	if (output.code === 0) try {
+		return JSON.parse(output.stdout);
+	} catch {
+		throw new CliError("buzz-meet printed something that is not JSON.", "error", false);
+	}
+	const line = output.stderr.trim().split("\n").at(-1) ?? "";
+	let reported;
+	try {
+		reported = JSON.parse(line);
+	} catch {}
+	if (reported && typeof reported.message === "string") fail(reported.message, typeof reported.error === "string" ? reported.error : "error", reported.retryable === true);
+	return fail(`buzz-meet failed: ${(output.stderr.trim() || `exit code ${output.code ?? "signal"}`).slice(0, 300)}`, "error", false);
+}
+function fail(message, category, retryable) {
+	throw new CliError(message, category, retryable);
+}
+/** Check `create`'s answer before any of it reaches a draft. */
+function parseMeeting(value) {
+	const meeting = value;
+	if (!meeting || meeting.type !== "buzz.meet/v1" || typeof meeting.meetingUri !== "string" || !MEET_URL.test(meeting.meetingUri)) throw new CliError("buzz-meet returned an unexpected meeting.", "error", false);
+	return meeting;
+}
+/** The text put in the draft: the plain link, so every client can use it. */
+function draftText(meeting) {
+	return `Google Meet: ${meeting.meetingUri}`;
+}
+/** Whether `url` is a Google Meet room link, such as meet.google.com/abc-defg-hij. */
+function isMeetLink(url) {
+	return MEET_URL.test(url.replace(/[?#].*$/, ""));
+}
+/** The room code of a Meet link, such as `abc-defg-hij`. */
+function meetCode(url) {
+	return url.replace(/[?#].*$/, "").split("/").pop() ?? "";
+}
+/** Runs one declared `buzz-meet` process to its end and returns its JSON. */
+async function runCli(spawn, id, { args = [], timeoutMs, signal }) {
+	if (!spawn) throw new CliUnavailable("Google Meet needs the Buzz desktop app.");
+	signal?.throwIfAborted();
+	let stdout = "";
+	let stderr = "";
+	let process;
+	try {
+		process = await spawn(id, {
+			args,
+			onStdout: (data) => {
+				stdout += data;
+			},
+			onStderr: (data) => {
+				stderr += data;
+			}
+		});
+	} catch (error) {
+		throw new CliUnavailable(`buzz-meet could not start (${error instanceof Error ? error.message : String(error)}). Is it installed and on your PATH?`);
+	}
+	const limit = AbortSignal.timeout(timeoutMs);
+	const abort = AbortSignal.any(signal ? [signal, limit] : [limit]);
+	const stop = () => void process.kill();
+	abort.addEventListener("abort", stop, { once: true });
+	try {
+		if (abort.aborted) {
+			stop();
+			abort.throwIfAborted();
+		}
+		await process.end();
+		const code = await process.exited;
+		abort.throwIfAborted();
+		return parseOutput({
+			stdout,
+			stderr,
+			code
+		});
+	} finally {
+		abort.removeEventListener("abort", stop);
+	}
+}
+// src/index.tsx
+var inject = [
+	"react",
+	"conversation",
+	"settingsCards",
+	"host"
+];
+var SETTINGS_ID = "account";
+var CREATE_TIMEOUT_MS = 45e3;
+var STATUS_TIMEOUT_MS = 1e4;
+var AUTH_TIMEOUT_MS = 33e4;
+function apply(ctx) {
+	const React = ctx.react;
+	const host = ctx.host;
+	const spawn = host.spawn?.bind(host);
+	const notices = ctx.reflect.get("notices");
+	const ui = ctx.reflect.get("ui");
+	function tell(title, description) {
+		if (notices) notices.show({
+			title,
+			...description && { description }
+		});
+	}
+	function explain(error) {
+		if (error instanceof CliUnavailable) return {
+			title: "Install buzz-meet to start meetings",
+			description: `${error.message} See github.com/RenatoTadeuFigueiredo/buzz-meet-bot.`
+		};
+		if (error instanceof CliError && error.needsSignIn) return {
+			title: "Connect your Google account",
+			description: "Open Settings → Google Meet and choose Connect."
+		};
+		if (error instanceof DOMException && error.name === "TimeoutError") return {
+			title: "Google Meet took too long",
+			description: "Try again."
+		};
+		return {
+			title: "Could not create the meeting",
+			description: error instanceof Error ? error.message : String(error)
+		};
+	}
+	function VideoIcon() {
+		return /* @__PURE__ */ React.createElement("svg", {
+			width: "16",
+			height: "16",
+			viewBox: "0 0 24 24",
+			"aria-hidden": "true",
+			fill: "none",
+			stroke: "currentColor",
+			strokeWidth: "2",
+			strokeLinecap: "round",
+			strokeLinejoin: "round"
+		}, /* @__PURE__ */ React.createElement("rect", {
+			x: "2",
+			y: "6",
+			width: "14",
+			height: "12",
+			rx: "2"
+		}), /* @__PURE__ */ React.createElement("path", { d: "M16 10l6-3v10l-6-3z" }));
+	}
+	function MeetTool({ disabled, insertText, focus }) {
+		const [busy, setBusy] = React.useState(false);
+		const label = busy ? "Creating Google Meet…" : "Start a Google Meet";
+		async function start() {
+			setBusy(true);
+			try {
+				const meeting = parseMeeting(await runCli(spawn, "create", { timeoutMs: CREATE_TIMEOUT_MS }));
+				if (insertText(draftText(meeting))) focus();
+				else {
+					await host.writeClipboardText?.(meeting.meetingUri);
+					tell("Meeting created", `${meeting.meetingUri} (copied to the clipboard)`);
+				}
+			} catch (error) {
+				const { title, description } = explain(error);
+				tell(title, description);
+			} finally {
+				setBusy(false);
+			}
+		}
+		const props = {
+			type: "button",
+			"aria-label": label,
+			title: label,
+			"aria-busy": busy,
+			disabled: disabled || busy,
+			onClick: () => void start()
+		};
+		const IconButton = ui?.IconButton;
+		return IconButton ? /* @__PURE__ */ React.createElement(IconButton, {
+			size: "sm",
+			...props
+		}, /* @__PURE__ */ React.createElement(VideoIcon, null)) : /* @__PURE__ */ React.createElement("button", props, /* @__PURE__ */ React.createElement(VideoIcon, null));
+	}
+	ctx.conversation.registerTool({
+		id: "start",
+		title: "Google Meet",
+		order: 20,
+		component: MeetTool
+	});
+	function Row({ children }) {
+		return /* @__PURE__ */ React.createElement("div", { style: {
+			display: "flex",
+			flexWrap: "wrap",
+			gap: "var(--space-2)",
+			alignItems: "center"
+		} }, children);
+	}
+	function GoogleMeetSettings() {
+		const [status, setStatus] = React.useState("loading");
+		const [clientFile, setClientFile] = React.useState("");
+		const [working, setWorking] = React.useState(null);
+		const refresh = React.useCallback(async (signal) => {
+			try {
+				setStatus(await runCli(spawn, "status", {
+					timeoutMs: STATUS_TIMEOUT_MS,
+					...signal && { signal }
+				}));
+			} catch (error) {
+				if (!signal?.aborted) setStatus(error instanceof Error ? error : new Error(String(error)));
+			}
+		}, []);
+		React.useEffect(() => {
+			const controller = new AbortController();
+			refresh(controller.signal);
+			return () => controller.abort();
+		}, [refresh]);
+		async function connect() {
+			setWorking("auth");
+			try {
+				const path = clientFile.trim();
+				await runCli(spawn, "auth", {
+					args: path ? [`--client-file=${path}`] : [],
+					timeoutMs: AUTH_TIMEOUT_MS
+				});
+			} catch (error) {
+				const { title, description } = explain(error);
+				tell(error instanceof CliError && error.needsSignIn ? "Sign-in failed" : title, description);
+			} finally {
+				setWorking(null);
+				refresh();
+			}
+		}
+		async function disconnect() {
+			setWorking("logout");
+			try {
+				await runCli(spawn, "logout", { timeoutMs: STATUS_TIMEOUT_MS * 3 });
+			} catch (error) {
+				const { title, description } = explain(error);
+				tell(title, description);
+			} finally {
+				setWorking(null);
+				refresh();
+			}
+		}
+		const intro = /* @__PURE__ */ React.createElement("p", null, "Meetings you start from the composer are created in your own Google account, so you are the host. Your Google sign-in stays in this computer's keychain, held by the ", /* @__PURE__ */ React.createElement("code", null, "buzz-meet"), " command; Buzz never sees it.");
+		if (status === "loading") return /* @__PURE__ */ React.createElement("section", null, intro, /* @__PURE__ */ React.createElement("p", null, "Checking…"));
+		if (status instanceof Error) return /* @__PURE__ */ React.createElement("section", null, intro, /* @__PURE__ */ React.createElement("p", null, explain(status).title, ". ", status.message), /* @__PURE__ */ React.createElement("p", null, "Install it with", " ", /* @__PURE__ */ React.createElement("code", null, "cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --bin buzz-meet"), ", then reopen this page."));
+		if (status.connected) return /* @__PURE__ */ React.createElement("section", null, intro, /* @__PURE__ */ React.createElement(Row, null, /* @__PURE__ */ React.createElement("span", null, "Connected as ", /* @__PURE__ */ React.createElement("strong", null, status.email ?? "your Google account"), "."), /* @__PURE__ */ React.createElement("button", {
+			type: "button",
+			disabled: working !== null,
+			onClick: () => void disconnect()
+		}, working === "logout" ? "Disconnecting…" : "Disconnect")));
+		return /* @__PURE__ */ React.createElement("section", null, intro, /* @__PURE__ */ React.createElement("p", null, "Your organisation's OAuth client file (a Google Cloud ", /* @__PURE__ */ React.createElement("em", null, "Desktop app"), " client, usually ", /* @__PURE__ */ React.createElement("code", null, "client_secret_….json"), "):"), /* @__PURE__ */ React.createElement(Row, null, /* @__PURE__ */ React.createElement("input", {
+			type: "text",
+			"aria-label": "OAuth client file",
+			placeholder: "~/Downloads/client_secret_….json",
+			value: clientFile,
+			onChange: (event) => setClientFile(event.currentTarget.value),
+			style: {
+				flex: "1 1 16rem",
+				minWidth: 0
+			}
+		}), /* @__PURE__ */ React.createElement("button", {
+			type: "button",
+			disabled: working !== null,
+			onClick: () => void connect()
+		}, working === "auth" ? "Finish signing in in your browser…" : "Connect Google account")));
+	}
+	ctx.settingsCards.register({
+		id: SETTINGS_ID,
+		title: "Google Meet",
+		component: GoogleMeetSettings
+	});
+	const conversation = ctx.conversation;
+	if (typeof conversation.registerLinkPreview === "function") conversation.registerLinkPreview({
+		id: "join",
+		title: "Google Meet",
+		matches: isMeetLink,
+		component: ({ url, open }) => /* @__PURE__ */ React.createElement("div", {
+			className: "ui-card",
+			style: { padding: "var(--space-2) var(--space-panel-inset)" }
+		}, /* @__PURE__ */ React.createElement(Row, null, /* @__PURE__ */ React.createElement(VideoIcon, null), /* @__PURE__ */ React.createElement("span", { style: { flex: "1 1 auto" } }, /* @__PURE__ */ React.createElement("strong", null, "Google Meet"), " · ", meetCode(url)), /* @__PURE__ */ React.createElement("button", {
+			type: "button",
+			onClick: () => open()
+		}, "Join")))
+	});
+}
+export { apply, inject };

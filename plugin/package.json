@@ -1,0 +1,20 @@
+{
+  "name": "buzz-meet-plugin",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.8.0",
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "build": "tsc && vite build",
+    "check": "tsc",
+    "test": "node --test \"src/**/*.test.ts\""
+  },
+  "devDependencies": {
+    "@buzz/author": "file:vendor/buzz-author-0.0.0-preview.1-89e2d15.tgz",
+    "@types/react": "19.2.18",
+    "typescript": "7.0.2",
+    "vite": "8.2.2"
+  }
+}

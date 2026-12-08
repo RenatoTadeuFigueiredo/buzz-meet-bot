@@ -1,0 +1,24 @@
+tagline: Start a Google Meet from the composer, hosted in your own Google account
+description: |
+  Adds a Google Meet button to the composer. One click creates a meeting in
+  your own Google account and puts its link in your draft; you send it like
+  any message, so everyone in the conversation can join, including people on
+  Buzz mobile and web. Meet links in messages get a Join card.
+
+  The plugin holds no Google token. It calls the buzz-meet command on your
+  computer, which keeps your sign-in in the macOS Keychain or the Linux
+  Secret Service, the same way Buzz's GitHub plugin uses gh.
+category: communication
+tags: [meetings, video, google-meet]
+setup:
+  - title: Install buzz-meet
+    detail: The command that signs in to Google and creates the meetings. Needs Rust.
+    command: cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --bin buzz-meet
+  - title: Get your organisation's OAuth client file
+    detail: A Google Cloud OAuth client of type Desktop app, with the Google Meet REST API enabled. One per organisation; everyone signs in with their own account.
+  - title: Connect Google
+    detail: Settings → Google Meet → Connect Google account, then sign in in your browser.
+  - title: Start a meeting
+    detail: Click the camera button in the composer, then send.
+links:
+  docs: https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/tree/main/plugin#readme

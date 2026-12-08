@@ -1,0 +1,294 @@
+// Google Meet for Buzz: a composer button that creates a meeting in the
+// person's own Google account and puts its link in the draft, a Settings card
+// to connect that account, and a card for Meet links in messages.
+//
+// The person sends the message themselves, so it is signed by them and every
+// client, including mobile and web without this plugin, sees a plain link.
+import type {
+  ComposerToolProps,
+  Context,
+  Host,
+} from "@buzz/author";
+import type { ComponentType, ReactNode } from "react";
+import {
+  CliError,
+  CliUnavailable,
+  draftText,
+  isMeetLink,
+  meetCode,
+  parseMeeting,
+  runCli,
+  type Status,
+} from "./cli.ts";
+
+export const inject = ["react", "conversation", "settingsCards", "host"];
+
+const SETTINGS_ID = "account";
+const CREATE_TIMEOUT_MS = 45_000;
+const STATUS_TIMEOUT_MS = 10_000;
+// The CLI waits up to five minutes for the browser sign-in.
+const AUTH_TIMEOUT_MS = 330_000;
+
+/** Optional host services, read with `ctx.reflect.get`; older hosts lack them. */
+type Notices = {
+  show(
+    notice: { title: string; description?: string },
+    options?: { signal?: AbortSignal },
+  ): Promise<string | undefined>;
+};
+type Ui = { IconButton?: ComponentType<Record<string, unknown>> };
+/** `registerLinkPreview` is newer than the author types this plugin builds against. */
+type LinkPreviews = {
+  registerLinkPreview?: (renderer: {
+    id: string;
+    title: string;
+    matches(url: string): boolean;
+    component: ComponentType<{ url: string; open(): boolean }>;
+  }) => void;
+};
+
+export function apply(ctx: Context) {
+  const React = ctx.react;
+  // `writeClipboardText` is newer than the author types; older hosts lack it.
+  const host = ctx.host as Host & { writeClipboardText?(text: string): Promise<void> };
+  const spawn = host.spawn?.bind(host);
+  const notices = ctx.reflect.get("notices") as Notices | undefined;
+  const ui = ctx.reflect.get("ui") as Ui | undefined;
+
+  function tell(title: string, description?: string) {
+    if (notices) void notices.show({ title, ...(description && { description }) });
+  }
+
+  function explain(error: unknown): { title: string; description: string } {
+    if (error instanceof CliUnavailable) {
+      return {
+        title: "Install buzz-meet to start meetings",
+        description: `${error.message} See github.com/RenatoTadeuFigueiredo/buzz-meet-bot.`,
+      };
+    }
+    if (error instanceof CliError && error.needsSignIn) {
+      return {
+        title: "Connect your Google account",
+        description: "Open Settings → Google Meet and choose Connect.",
+      };
+    }
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      return { title: "Google Meet took too long", description: "Try again." };
+    }
+    return {
+      title: "Could not create the meeting",
+      description: error instanceof Error ? error.message : String(error),
+    };
+  }
+
+  function VideoIcon() {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none"
+        stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="2" y="6" width="14" height="12" rx="2" />
+        <path d="M16 10l6-3v10l-6-3z" />
+      </svg>
+    );
+  }
+
+  function MeetTool({ disabled, insertText, focus }: ComposerToolProps) {
+    const [busy, setBusy] = React.useState(false);
+    const label = busy ? "Creating Google Meet…" : "Start a Google Meet";
+
+    async function start() {
+      setBusy(true);
+      try {
+        const meeting = parseMeeting(
+          await runCli(spawn, "create", { timeoutMs: CREATE_TIMEOUT_MS }),
+        );
+        if (insertText(draftText(meeting))) {
+          focus();
+        } else {
+          // The composer moved on (another chat, or read-only) while we waited.
+          await host.writeClipboardText?.(meeting.meetingUri);
+          tell("Meeting created", `${meeting.meetingUri} (copied to the clipboard)`);
+        }
+      } catch (error) {
+        const { title, description } = explain(error);
+        tell(title, description);
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    const props = {
+      type: "button" as const,
+      "aria-label": label,
+      title: label,
+      "aria-busy": busy,
+      disabled: disabled || busy,
+      onClick: () => void start(),
+    };
+    const IconButton = ui?.IconButton;
+    return IconButton ? (
+      <IconButton size="sm" {...props}>
+        <VideoIcon />
+      </IconButton>
+    ) : (
+      <button {...props}>
+        <VideoIcon />
+      </button>
+    );
+  }
+
+  ctx.conversation.registerTool({
+    id: "start",
+    title: "Google Meet",
+    order: 20,
+    component: MeetTool,
+  });
+
+  function Row({ children }: { children: ReactNode }) {
+    return (
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--space-2)", alignItems: "center" }}>
+        {children}
+      </div>
+    );
+  }
+
+  function GoogleMeetSettings() {
+    const [status, setStatus] = React.useState<Status | "loading" | Error>("loading");
+    const [clientFile, setClientFile] = React.useState("");
+    const [working, setWorking] = React.useState<"auth" | "logout" | null>(null);
+
+    const refresh = React.useCallback(async (signal?: AbortSignal) => {
+      try {
+        setStatus(
+          await runCli<Status>(spawn, "status", {
+            timeoutMs: STATUS_TIMEOUT_MS,
+            ...(signal && { signal }),
+          }),
+        );
+      } catch (error) {
+        if (!signal?.aborted) setStatus(error instanceof Error ? error : new Error(String(error)));
+      }
+    }, []);
+
+    React.useEffect(() => {
+      const controller = new AbortController();
+      void refresh(controller.signal);
+      return () => controller.abort();
+    }, [refresh]);
+
+    async function connect() {
+      setWorking("auth");
+      try {
+        const path = clientFile.trim();
+        await runCli<Status>(spawn, "auth", {
+          args: path ? [`--client-file=${path}`] : [],
+          timeoutMs: AUTH_TIMEOUT_MS,
+        });
+      } catch (error) {
+        const { title, description } = explain(error);
+        tell(error instanceof CliError && error.needsSignIn ? "Sign-in failed" : title, description);
+      } finally {
+        setWorking(null);
+        void refresh();
+      }
+    }
+
+    async function disconnect() {
+      setWorking("logout");
+      try {
+        await runCli<Status>(spawn, "logout", { timeoutMs: STATUS_TIMEOUT_MS * 3 });
+      } catch (error) {
+        const { title, description } = explain(error);
+        tell(title, description);
+      } finally {
+        setWorking(null);
+        void refresh();
+      }
+    }
+
+    const intro = (
+      <p>
+        Meetings you start from the composer are created in your own Google account, so
+        you are the host. Your Google sign-in stays in this computer's keychain, held by
+        the <code>buzz-meet</code> command; Buzz never sees it.
+      </p>
+    );
+
+    if (status === "loading") {
+      return <section>{intro}<p>Checking…</p></section>;
+    }
+    if (status instanceof Error) {
+      return (
+        <section>
+          {intro}
+          <p>{explain(status).title}. {status.message}</p>
+          <p>
+            Install it with{" "}
+            <code>cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --bin buzz-meet</code>
+            , then reopen this page.
+          </p>
+        </section>
+      );
+    }
+    if (status.connected) {
+      return (
+        <section>
+          {intro}
+          <Row>
+            <span>Connected as <strong>{status.email ?? "your Google account"}</strong>.</span>
+            <button type="button" disabled={working !== null} onClick={() => void disconnect()}>
+              {working === "logout" ? "Disconnecting…" : "Disconnect"}
+            </button>
+          </Row>
+        </section>
+      );
+    }
+    return (
+      <section>
+        {intro}
+        <p>
+          Your organisation's OAuth client file (a Google Cloud <em>Desktop app</em> client,
+          usually <code>client_secret_….json</code>):
+        </p>
+        <Row>
+          <input
+            type="text"
+            aria-label="OAuth client file"
+            placeholder="~/Downloads/client_secret_….json"
+            value={clientFile}
+            onChange={(event) => setClientFile(event.currentTarget.value)}
+            style={{ flex: "1 1 16rem", minWidth: 0 }}
+          />
+          <button type="button" disabled={working !== null} onClick={() => void connect()}>
+            {working === "auth" ? "Finish signing in in your browser…" : "Connect Google account"}
+          </button>
+        </Row>
+      </section>
+    );
+  }
+
+  ctx.settingsCards.register({
+    id: SETTINGS_ID,
+    title: "Google Meet",
+    component: GoogleMeetSettings,
+  });
+
+  const conversation = ctx.conversation as typeof ctx.conversation & LinkPreviews;
+  if (typeof conversation.registerLinkPreview === "function") {
+    conversation.registerLinkPreview({
+      id: "join",
+      title: "Google Meet",
+      matches: isMeetLink,
+      component: ({ url, open }: { url: string; open(): boolean }) => (
+        <div className="ui-card" style={{ padding: "var(--space-2) var(--space-panel-inset)" }}>
+          <Row>
+            <VideoIcon />
+            <span style={{ flex: "1 1 auto" }}>
+              <strong>Google Meet</strong> · {meetCode(url)}
+            </span>
+            <button type="button" onClick={() => open()}>Join</button>
+          </Row>
+        </div>
+      ),
+    });
+  }
+}

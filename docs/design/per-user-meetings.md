@@ -1,6 +1,6 @@
 # Design: meetings owned by the person who asked
 
-*Status: phase 1 built · 8 December 2026*
+*Status: phases 1–2 built, not yet tried in the Buzz app · 8 December 2026*
 
 ## Goal
 
@@ -87,26 +87,16 @@ sequenceDiagram
 | Component | Language | Role |
 |---|---|---|
 | `buzz-meet` CLI | Rust (this crate, built) | `auth`, `create`, `status`, `logout`; JSON output; refresh token in the OS keychain |
-| Buzz plugin `buzz.meet` | TypeScript (plugin API) | Composer button, Settings card, message card, link preview for `meet.google.com` |
+| Buzz plugin `io.github.renatotadeufigueiredo.buzz-meet` | TypeScript (plugin API, built) | Composer tool button, Settings card, link preview (Join card) for `meet.google.com` |
 | `meet-bot` | Rust (this crate, built) | Fallback: answers `!meet` from mobile and web with the shared account |
 
 The Google code in `src/google.rs` (token refresh, PKCE loopback flow, `spaces.create`) is shared by the CLI and the bot.
 
 ### Message format
 
-The message text always carries the plain link, so every client can use it. Clients with the plugin read a `message-data` tag:
+The message is the plain text `Google Meet: <link>`, typed into the person's draft. Every client can use it; clients with the plugin draw a Join card for the link. `buzz-meet create` prints a typed record (`"type": "buzz.meet/v1"`, provider, link, owner) that a future `message-data` card could carry.
 
-```json
-{
-  "type": "buzz.meet/v1",
-  "provider": "google-meet",
-  "meetingUri": "https://meet.google.com/abc-defg-hij",
-  "topic": "Sprint review",
-  "createdBy": "<requester pubkey>"
-}
-```
-
-If Buzz accepts agent media sessions ([#10008](https://github.com/block/buzz/issues/10008)), the same data maps onto its session-started event, and Buzz clients could show the meeting next to the huddle indicator.
+If Buzz accepts agent media sessions ([#10008](https://github.com/block/buzz/issues/10008)), the same record maps onto its session-started event, and Buzz clients could show the meeting next to the huddle indicator.
 
 ## Security
 
@@ -118,8 +108,8 @@ If Buzz accepts agent media sessions ([#10008](https://github.com/block/buzz/iss
 
 ## Open questions to verify
 
-1. **Posting from a plugin.** The API exposes composer accessories and `insertText`; whether a plugin can send a message directly, or should fill the composer for the person to send, needs a test in the app.
-2. **Command deadline.** `host.runCommand` has a 5-second deadline; `create` normally takes about 1 second, but `spawn` may be safer.
+1. **Posting from a plugin.** Settled: a composer tool gets `insertText`, so the plugin puts the link in the draft and the person sends it. The message is signed by them, and no `message-data` tag is needed: the Join card comes from a link preview for `meet.google.com`.
+2. **Command deadline.** Settled: the plugin uses `host.spawn` (no 5-second limit), as the GitHub plugin does for `gh`, with its own deadlines (45 s for `create`, 5.5 min for `auth`).
 3. **A real `/meet` in the composer.** No plugin API for slash commands was found; the composer button covers it until Buzz offers one (see [#6786](https://github.com/block/buzz/pull/6786)).
 4. **Windows.** The CLI stores credentials in the macOS Keychain and the Linux Secret Service, as Buzz's own CLI does; Windows is not supported yet.
 5. **API stability.** The plugin API is a preview (`0.0.0-preview.2`) and may change between Buzz releases.
@@ -129,7 +119,7 @@ If Buzz accepts agent media sessions ([#10008](https://github.com/block/buzz/iss
 | Phase | Delivers | Depends on |
 |---|---|---|
 | 1 ✅ | `buzz-meet` CLI: `auth`, `create`, `status`, `logout`, with keychain storage | This crate's Google code |
-| 2 | Plugin MVP: composer button, Settings card, message card | Phase 1; open questions 1–2 |
+| 2 ✅ | Plugin MVP: composer button, Settings card, Join card | Phase 1 |
 | 3 | Listing in the official plugin index (one line in `sources.txt`) | Phase 2, public repository |
 | 4 | Map onto agent media sessions, if #10008 is accepted | Buzz maintainers |
 
