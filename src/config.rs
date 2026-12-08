@@ -8,18 +8,26 @@ use crate::google::{AccessType, GoogleCredentials};
 const DEFAULT_RELAY_URL: &str = "ws://localhost:3000";
 const DEFAULT_REUSE_SECONDS: u64 = 120;
 
+/// Everything `meet-bot` needs to run.
 pub struct Config {
+    /// Relay WebSocket URL.
     pub relay_url: String,
+    /// Channels the bot listens in (UUIDs).
     pub channel_ids: Vec<String>,
+    /// The bot's Nostr identity.
     pub bot_keys: Keys,
+    /// NIP-OA owner attestation, in `owner-attested` mode.
     pub owner_auth_tag: Option<Tag>,
+    /// The shared Google account that owns the meetings.
     pub google: GoogleCredentials,
+    /// Who can join without knocking.
     pub access_type: AccessType,
     /// A second `/meet` in the same channel within this window reuses the last link.
     pub reuse_seconds: u64,
 }
 
 impl Config {
+    /// Read the configuration from environment variables.
     pub fn from_env() -> Result<Self> {
         let relay_url = env_or("BUZZ_RELAY_URL", DEFAULT_RELAY_URL);
         let channel_ids = parse_channel_ids(
@@ -73,6 +81,7 @@ impl Config {
     }
 }
 
+/// Parse a comma-separated list of channel UUIDs.
 pub fn parse_channel_ids(raw: &str) -> Result<Vec<String>> {
     let ids: Vec<String> = raw
         .split(',')
@@ -89,6 +98,7 @@ pub fn parse_channel_ids(raw: &str) -> Result<Vec<String>> {
     Ok(ids)
 }
 
+/// A required, non-empty environment variable.
 pub fn required(name: &str) -> Result<String> {
     match std::env::var(name) {
         Ok(v) if !v.trim().is_empty() => Ok(v),

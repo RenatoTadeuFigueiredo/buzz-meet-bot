@@ -3,6 +3,7 @@
 /// A request for a Google Meet link, with an optional topic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MeetRequest {
+    /// Cleaned topic, if the person gave one.
     pub topic: Option<String>,
 }
 
@@ -77,7 +78,8 @@ fn split_first_word(s: &str) -> (&str, &str) {
     }
 }
 
-fn clean_topic(raw: &str) -> Option<String> {
+/// Collapse whitespace, cap at the maximum length; `None` when empty.
+pub fn clean_topic(raw: &str) -> Option<String> {
     let topic: String = raw
         .split_whitespace()
         .collect::<Vec<_>>()

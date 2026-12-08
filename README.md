@@ -17,6 +17,7 @@
   <a href="#how-it-works">How it works</a> ·
   <a href="#features">Features</a> ·
   <a href="#quickstart">Quickstart</a> ·
+  <a href="#buzz-meet-cli">CLI</a> ·
   <a href="#repository-layout">Layout</a> ·
   <a href="docs/design/per-user-meetings.md">Design</a> ·
   <a href="#status">Status</a>
@@ -49,7 +50,7 @@ sequenceDiagram
     participant G as Google Meet API
     participant C as Channel
 
-    alt desktop, with the plugin (planned)
+    alt desktop, with the plugin (CLI built, plugin planned)
         P->>B: click "Google Meet"
         B->>L: buzz-meet create --json
         L->>G: spaces.create, as the person
@@ -76,9 +77,9 @@ Buzz already lets plugins run a local command the person trusts: the bundled Git
 
 When two people ask within two minutes in the same channel, both get the same link. The window is configurable.
 
-### The person who asks is the host *(planned)*
+### The person who asks is the host
 
-With the desktop plugin, the meeting is created in the requester's own Google account. They can admit guests, and the meeting shows in their own Meet history.
+`buzz-meet create` makes the meeting in the requester's own Google account; the desktop plugin (planned) will call it from a button in the composer. They can admit guests, and the meeting shows in their own Meet history.
 
 ### No server holding everyone's credentials
 
@@ -97,6 +98,8 @@ Same relay protocol, auth paths (standalone and owner-attested NIP-OA) and struc
 Anyone can install it today. Buzz can list it in its [plugin index](https://github.com/block/buzz-plugins) without merging code, and bundle it later if it wants.
 
 ## Quickstart
+
+This sets up `meet-bot`, the shared-account bot. For meetings in your own account, see [`buzz-meet` CLI](#buzz-meet-cli).
 
 You need a Buzz community, a Google Cloud project with the **Google Meet REST API** enabled, an OAuth client of type **Desktop app**, and Rust 1.88 or newer.
 
@@ -129,6 +132,34 @@ You need a Buzz community, a Google Cloud project with the **Google Meet REST AP
 
 On a server, use [`deploy/meet-bot.service`](deploy/meet-bot.service) (systemd) or the [`Dockerfile`](Dockerfile).
 
+## `buzz-meet` CLI
+
+Creates meetings in **your own** Google account. It is the piece the Buzz desktop plugin will call, the way Buzz's bundled GitHub plugin calls `gh`, and it works on its own too.
+
+```bash
+cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --bin buzz-meet
+
+buzz-meet auth --client-file client_secret_….json   # once: browser sign-in, saved in your keychain
+buzz-meet create --topic "Sprint review"
+```
+
+```json
+{"type":"buzz.meet/v1","provider":"google-meet","meetingUri":"https://meet.google.com/abc-defg-hij","topic":"Sprint review","accessType":"TRUSTED","owner":"ana@example.com"}
+```
+
+| Command | Does |
+|---|---|
+| `buzz-meet auth` | Browser sign-in (loopback + PKCE). Takes `--client-file`, or `--client-id` and `--client-secret` |
+| `buzz-meet create` | New meeting; `--topic`, `--access open\|trusted\|restricted` |
+| `buzz-meet status` | Which account is connected |
+| `buzz-meet logout` | Revokes at Google and deletes the keychain entry |
+
+Output is JSON by default; add `--format text` for a plain line (`create` then prints only the link). Errors go to stderr as `{"error","message","retryable"}`, with exit code 1 (usage), 2 (network or Google), 3 (not connected or sign-in expired) or 4 (other), the same contract as Buzz's own `buzz` CLI.
+
+The client file is the OAuth client JSON of type **Desktop app**, downloaded from Google Cloud. An organisation creates one client (consent screen **Internal**) and shares the file with its people; each person signs in with their own account.
+
+Credentials stay in the **macOS Keychain** or, on Linux, the **Secret Service** keyring (gnome-keyring, KWallet). They are never written to a file. Windows is not supported yet.
+
 ## Configuration
 
 | Variable | Default | Meaning |
@@ -147,7 +178,9 @@ On a server, use [`deploy/meet-bot.service`](deploy/meet-bot.service) (systemd) 
 
 | Path | What |
 |---|---|
-| [`src/`](src/) | `meet-bot`: relay connection, command parsing, Google OAuth and Meet API |
+| [`src/bin/meet-bot.rs`](src/bin/meet-bot.rs) | The relay bot (`buzz.rs`, `commands.rs`, `config.rs`) |
+| [`src/bin/buzz-meet.rs`](src/bin/buzz-meet.rs) | The per-person CLI (`keystore.rs` for the keychain) |
+| [`src/google.rs`](src/google.rs) | Shared: Google OAuth (PKCE, refresh, revoke) and Meet `spaces.create` |
 | [`docs/design/per-user-meetings.md`](docs/design/per-user-meetings.md) | How meetings get owned by the requester: options, flows, security, phases |
 | [`docs/research.md`](docs/research.md) | What Buzz, Google and Hermes offer today, with sources |
 | [`docs/upstream/`](docs/upstream/) | Drafts for the Buzz project (not posted yet) |
@@ -158,17 +191,34 @@ On a server, use [`deploy/meet-bot.service`](deploy/meet-bot.service) (systemd) 
 
 - **Bot:** Rust, one WebSocket per relay, NIP-42 auth, kind 9 channel messages, automatic reconnect with backoff.
 - **Google:** OAuth loopback flow with PKCE for the one-time consent; refresh-token flow afterwards; Meet REST API `spaces.create` with the narrow `meetings.space.created` scope.
-- **Secrets:** `.env` stays out of git. In plugin mode, tokens live in each person's OS keychain.
+- **Secrets:** `.env` stays out of git. Per-person tokens live in each person's OS keychain.
+
+### Following Buzz's conventions
+
+So that Buzz can adopt any of this without rework, the crate follows [block/buzz](https://github.com/block/buzz) where it applies:
+
+| Buzz convention | Here |
+|---|---|
+| `clippy.toml` bans (raw `reqwest` clients, unbounded channels, blocking sleeps, `dbg!`/`todo!`) | Same file, copied verbatim |
+| Outbound HTTP via `buzz_core::http::client_builder()` (timeouts, no redirects) | Used for every Google call |
+| Toolchain pin (`rust-toolchain.toml`), edition 2021, MSRV 1.88 | Same values |
+| `buzz-cli`: clap, JSON output, JSON errors, exit codes 1/2/3/4 | Same contract in `buzz-meet` |
+| `buzz-cli`: secrets in the OS keychain via `keyring =3.6.3`, never in files | Same crate, version and features |
+| No `unsafe`, no `unwrap`/`expect` in production paths, docs on public API (`missing_docs`) | Enforced |
+| DCO sign-off, Conventional Commits, Apache-2.0 | Same |
 
 ## Status
 
 This is a lab, not a product.
 
-**Built:** `meet-bot` with `!meet`, `/meet` and mentions, link reuse, reconnect, `google-auth` and `keygen`. Unit tests cover command parsing, PKCE (RFC 7636 vector) and configuration.
+**Built:**
+- `meet-bot` with `!meet`, `/meet` and mentions, link reuse, reconnect, `google-auth` and `keygen`.
+- `buzz-meet` CLI with `auth`, `create`, `status` and `logout`; keychain round trip, error classification and `logout` revocation checked on macOS.
+- Unit tests for command parsing, PKCE (RFC 7636 vector), ID-token email, client files, error classification and configuration.
 
-**Not yet exercised:** a run against a live Buzz relay and a real Google project.
+**Not yet exercised:** a run against a live Buzz relay, and a real Google project end to end.
 
-**Planned:** the `buzz-meet` CLI and the desktop plugin, so meetings belong to the person who asked ([design](docs/design/per-user-meetings.md)).
+**Planned:** the Buzz desktop plugin that calls `buzz-meet` ([design](docs/design/per-user-meetings.md), phase 2).
 
 Related Buzz work: slash-command workflows ([#6786](https://github.com/block/buzz/pull/6786)), agent media sessions ([#10008](https://github.com/block/buzz/issues/10008)), video in huddles ([#6384](https://github.com/block/buzz/issues/6384)).
 

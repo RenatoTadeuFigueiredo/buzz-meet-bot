@@ -8,10 +8,7 @@
 
 #![cfg_attr(test, allow(clippy::disallowed_methods, clippy::disallowed_macros))]
 
-mod buzz;
-mod commands;
-mod config;
-mod google;
+use buzz_meet::{buzz, config, google};
 
 use std::time::Duration;
 
@@ -21,6 +18,7 @@ use nostr::ToBech32;
 fn main() -> Result<()> {
     // Load .env before the async runtime starts any threads.
     load_dotenv();
+    buzz_meet::install_crypto_provider();
     tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?

@@ -1,6 +1,6 @@
 # Design: meetings owned by the person who asked
 
-*Status: proposal · 8 December 2026*
+*Status: phase 1 built · 8 December 2026*
 
 ## Goal
 
@@ -73,10 +73,10 @@ sequenceDiagram
     actor T as Teammates
 
     P->>C: click "Google Meet" (optional topic)
-    C->>CLI: run "buzz-meet create --json"
+    C->>CLI: run "buzz-meet create"
     CLI->>M: spaces.create (person's own token)
     M-->>CLI: meetingUri
-    CLI-->>C: {"meetingUri": "...", "owner": "person@company.com"}
+    CLI-->>C: {"type": "buzz.meet/v1", "meetingUri": "...", "owner": "person@company.com"}
     C->>R: message with link + message-data card
     R-->>T: message in channel
     T->>T: "Join Google Meet" card, or plain link without the plugin
@@ -86,7 +86,7 @@ sequenceDiagram
 
 | Component | Language | Role |
 |---|---|---|
-| `buzz-meet` CLI | Rust (this crate) | `auth`, `create --json`, `status`, `logout`; refresh token in the OS keychain |
+| `buzz-meet` CLI | Rust (this crate, built) | `auth`, `create`, `status`, `logout`; JSON output; refresh token in the OS keychain |
 | Buzz plugin `buzz.meet` | TypeScript (plugin API) | Composer button, Settings card, message card, link preview for `meet.google.com` |
 | `meet-bot` | Rust (this crate, built) | Fallback: answers `!meet` from mobile and web with the shared account |
 
@@ -113,6 +113,7 @@ If Buzz accepts agent media sessions ([#10008](https://github.com/block/buzz/iss
 - Each person's refresh token stays in their own OS keychain, scoped to `meetings.space.created` (create Meet spaces only). Revoke it with `buzz-meet logout` or at [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
 - No server holds user credentials.
 - Buzz plugins are not sandboxed: installing one means trusting its author with the app and the machine. The plugin's declared host access is limited to the `buzz-meet` process.
+- The CLI follows `buzz-cli`'s rules: `keyring =3.6.3`, never a file; HTTP through `buzz_core::http::client_builder()` (timeouts, no redirects, so a token is never replayed to a redirect target).
 - **Google OAuth client.** An organisation creates its own OAuth client (Internal consent screen) and points the CLI at it. A single public client for everyone would need Google's app verification, which is not planned.
 
 ## Open questions to verify
@@ -120,14 +121,14 @@ If Buzz accepts agent media sessions ([#10008](https://github.com/block/buzz/iss
 1. **Posting from a plugin.** The API exposes composer accessories and `insertText`; whether a plugin can send a message directly, or should fill the composer for the person to send, needs a test in the app.
 2. **Command deadline.** `host.runCommand` has a 5-second deadline; `create` normally takes about 1 second, but `spawn` may be safer.
 3. **A real `/meet` in the composer.** No plugin API for slash commands was found; the composer button covers it until Buzz offers one (see [#6786](https://github.com/block/buzz/pull/6786)).
-4. **Keychain on Linux and Windows.** macOS is the first target.
+4. **Windows.** The CLI stores credentials in the macOS Keychain and the Linux Secret Service, as Buzz's own CLI does; Windows is not supported yet.
 5. **API stability.** The plugin API is a preview (`0.0.0-preview.2`) and may change between Buzz releases.
 
 ## Phases
 
 | Phase | Delivers | Depends on |
 |---|---|---|
-| 1 | `buzz-meet` CLI: `auth`, `create --json`, `status`, `logout`, with keychain storage | This crate's Google code |
+| 1 ✅ | `buzz-meet` CLI: `auth`, `create`, `status`, `logout`, with keychain storage | This crate's Google code |
 | 2 | Plugin MVP: composer button, Settings card, message card | Phase 1; open questions 1–2 |
 | 3 | Listing in the official plugin index (one line in `sources.txt`) | Phase 2, public repository |
 | 4 | Map onto agent media sessions, if #10008 is accepted | Buzz maintainers |
