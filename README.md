@@ -211,7 +211,7 @@ What has been tried for real, on macOS with a Google Workspace account (Internal
 
 Not tried yet: `meet-bot` against a live Buzz relay, and anything on Linux.
 
-[v0.1.0](https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases/tag/v0.1.0) is out with prebuilt binaries for macOS and Linux. Next up is a listing in the [Buzz plugin directory](https://github.com/block/buzz-plugins).
+[v0.2.0](https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases/tag/v0.2.0) is out with prebuilt binaries for macOS and Linux. Next up is a listing in the [Buzz plugin directory](https://github.com/block/buzz-plugins).
 
 One known gap: Buzz's Settings shows a generic icon for every plugin that doesn't ship with the app, so the plugin's `icon.png` is packaged but not shown there yet.
 
