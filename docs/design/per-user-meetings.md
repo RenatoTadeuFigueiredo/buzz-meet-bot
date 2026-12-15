@@ -86,7 +86,7 @@ sequenceDiagram
 
 | Component | Language | Role |
 |---|---|---|
-| `buzz-meet` CLI | Rust (this crate, built) | `auth`, `create`, `status`, `logout`; JSON output; refresh token in the OS keychain |
+| `buzz-meet` CLI | Rust (this crate, built) | `auth`, `create`, `status`, `logout`, `settings`; JSON output; refresh token in the OS keychain; what meetings start automatically in a plain settings file |
 | Buzz plugin `io.github.renatotadeufigueiredo.buzz-meet` | TypeScript (plugin API, built) | Composer tool button, Settings card, link preview (Join card) for `meet.google.com` |
 | `meet-bot` | Rust (this crate, built) | Fallback: answers `!meet` from mobile and web with the shared account |
 
@@ -102,6 +102,7 @@ If Buzz accepts agent media sessions ([#10008](https://github.com/block/buzz/iss
 
 - Each person's refresh token stays in their own OS keychain, scoped to `meetings.space.created` (create Meet spaces only). Revoke it with `buzz-meet logout` or at [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
 - No server holds user credentials.
+- A meeting can start a transcript, notes by Gemini and a video recording automatically. Each person chooses in Settings (transcript and notes on, video recording off, unless changed), every meeting says on or off for each, and Google Meet shows its own notice to everyone in the call. The choice is in `~/.config/buzz-meet/settings.json`, which holds no secrets. A file that cannot be read stops `create` instead of falling back to defaults that are on.
 - Buzz plugins are not sandboxed: installing one means trusting its author with the app and the machine. The plugin's declared host access is limited to the `buzz-meet` process.
 - The CLI follows `buzz-cli`'s rules: `keyring =3.6.3`, never a file; HTTP through `buzz_core::http::client_builder()` (timeouts, no redirects, so a token is never replayed to a redirect target).
 - **Google OAuth client.** An organisation creates its own OAuth client (Internal consent screen) and points the CLI at it. A single public client for everyone would need Google's app verification, which is not planned.

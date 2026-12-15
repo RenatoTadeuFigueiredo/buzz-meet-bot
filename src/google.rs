@@ -12,6 +12,8 @@ const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
 const MEET_SPACES_URL: &str = "https://meet.googleapis.com/v2/spaces";
+/// The `endpoint` of an [`ApiError`] from creating a space.
+pub const SPACES_CREATE: &str = "Meet API spaces.create";
 /// Smallest scope that can create Meet spaces.
 pub const MEET_SCOPE: &str = "https://www.googleapis.com/auth/meetings.space.created";
 /// Lets the CLI show which account is connected (`openid email`).
@@ -73,6 +75,47 @@ impl AccessType {
     }
 }
 
+/// Which of Meet's automatic artifacts a new space asks for. See the Meet
+/// REST API `SpaceConfig.ArtifactConfig`. Each one is sent as `ON` or `OFF`,
+/// so one that is off also overrides an organisation default that is on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Artifacts {
+    /// Transcript, saved as a document in the owner's Drive.
+    pub transcription: bool,
+    /// Notes written by Gemini.
+    pub smart_notes: bool,
+    /// Video recording.
+    pub recording: bool,
+}
+
+impl Artifacts {
+    /// Whether anything is turned on.
+    pub fn any(self) -> bool {
+        self.transcription || self.smart_notes || self.recording
+    }
+}
+
+/// The body of `spaces.create`. With `None` it says nothing about artifacts,
+/// which leaves the account's own defaults in charge.
+fn space_body(access: AccessType, artifacts: Option<Artifacts>) -> serde_json::Value {
+    let mut config = serde_json::json!({ "accessType": access.as_api() });
+    if let Some(artifacts) = artifacts {
+        let state = |on: bool| if on { "ON" } else { "OFF" };
+        config["artifactConfig"] = serde_json::json!({
+            "transcriptionConfig": {
+                "autoTranscriptionGeneration": state(artifacts.transcription),
+            },
+            "smartNotesConfig": {
+                "autoSmartNotesGeneration": state(artifacts.smart_notes),
+            },
+            "recordingConfig": {
+                "autoRecordingGeneration": state(artifacts.recording),
+            },
+        });
+    }
+    serde_json::json!({ "config": config })
+}
+
 /// OAuth client and refresh token for one Google account.
 #[derive(Debug, Clone)]
 pub struct GoogleCredentials {
@@ -129,10 +172,20 @@ impl MeetClient {
         })
     }
 
-    /// Create a new Meet space and return its `meetingUri`.
+    /// Create a new Meet space and return its `meetingUri`. Artifacts follow
+    /// the account's own defaults.
     pub async fn create_meeting(&mut self) -> Result<String> {
+        self.create_space(None).await
+    }
+
+    /// Create a new Meet space with each automatic artifact set on or off.
+    pub async fn create_meeting_with(&mut self, artifacts: Artifacts) -> Result<String> {
+        self.create_space(Some(artifacts)).await
+    }
+
+    async fn create_space(&mut self, artifacts: Option<Artifacts>) -> Result<String> {
         let token = self.access_token().await?;
-        let body = serde_json::json!({ "config": { "accessType": self.access_type.as_api() } });
+        let body = space_body(self.access_type, artifacts);
         let resp = self
             .http
             .post(MEET_SPACES_URL)
@@ -148,7 +201,7 @@ impl MeetClient {
                 self.cached_token = None;
             }
             return Err(ApiError {
-                endpoint: "Meet API spaces.create",
+                endpoint: SPACES_CREATE,
                 status: status.as_u16(),
                 body: truncate(&text, 500),
             }
@@ -424,6 +477,36 @@ mod tests {
         assert_eq!(t.len(), 64);
         assert!(t.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(t, random_token());
+    }
+
+    #[test]
+    fn body_without_artifacts_does_not_mention_them() {
+        assert_eq!(
+            space_body(AccessType::Trusted, None),
+            serde_json::json!({ "config": { "accessType": "TRUSTED" } })
+        );
+    }
+
+    #[test]
+    fn body_sets_every_artifact_on_or_off() {
+        let artifacts = Artifacts {
+            transcription: true,
+            smart_notes: true,
+            recording: false,
+        };
+        assert_eq!(
+            space_body(AccessType::Open, Some(artifacts)),
+            serde_json::json!({ "config": {
+                "accessType": "OPEN",
+                "artifactConfig": {
+                    "transcriptionConfig": { "autoTranscriptionGeneration": "ON" },
+                    "smartNotesConfig": { "autoSmartNotesGeneration": "ON" },
+                    "recordingConfig": { "autoRecordingGeneration": "OFF" },
+                },
+            } })
+        );
+        assert!(artifacts.any());
+        assert!(!Artifacts::default().any());
     }
 
     #[test]

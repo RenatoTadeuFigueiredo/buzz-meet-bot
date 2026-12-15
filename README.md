@@ -78,7 +78,7 @@ To install it:
 
 1. [Install `buzz-meet`](#install-buzz-meet). You can connect your Google account now with `buzz-meet auth`, or later from Settings.
 2. In Buzz, go to **Settings → Plugins → Manage plugins → Add** and give it this repository with the folder `plugin`. You can also **Browse** to the `plugin/` folder of a local checkout.
-3. Buzz shows what the plugin is allowed to do: run `buzz-meet create`, `status`, `auth` and `logout`, and nothing else.
+3. Buzz shows what the plugin is allowed to do: run `buzz-meet create`, `status`, `auth`, `logout` and `settings`, and nothing else.
 
 More about the plugin, including platforms and development, is in [`plugin/README.md`](plugin/README.md).
 
@@ -91,13 +91,13 @@ More about the plugin, including platforms and development, is in [`plugin/READM
 There are prebuilt binaries for macOS and Linux in [Releases](https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases):
 
 ```sh
-V=v0.1.0
+V=v0.2.0
 T=aarch64-apple-darwin   # Intel Mac: x86_64-apple-darwin. Linux: x86_64-unknown-linux-gnu or aarch64-unknown-linux-gnu
 curl -fsSL "https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases/download/$V/buzz-meet-$V-$T.tar.gz" | tar -xz
 sudo install "buzz-meet-$V-$T/buzz-meet" /usr/local/bin/
 ```
 
-Each release has a `SHA256SUMS` file to check the download against. If you have Rust, this works too: `cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --tag v0.1.0 --bin buzz-meet`.
+Each release has a `SHA256SUMS` file to check the download against. If you have Rust, this works too: `cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --tag v0.2.0 --bin buzz-meet`.
 
 ### Use
 
@@ -107,17 +107,30 @@ buzz-meet create --topic "Sprint review"
 ```
 
 ```json
-{"type":"buzz.meet/v1","provider":"google-meet","meetingUri":"https://meet.google.com/abc-defg-hij","topic":"Sprint review","accessType":"TRUSTED","owner":"ana@example.com"}
+{"type":"buzz.meet/v1","provider":"google-meet","meetingUri":"https://meet.google.com/abc-defg-hij","topic":"Sprint review","accessType":"TRUSTED","transcription":true,"smartNotes":true,"recording":false,"notice":null,"owner":"ana@example.com"}
 ```
 
 | Command | What it does |
 |---|---|
 | `buzz-meet auth` | Signs in through the browser (loopback with PKCE). Takes `--client-file`, or `--client-id` and `--client-secret` |
-| `buzz-meet create` | Creates a meeting. Options: `--topic`, `--access open\|trusted\|restricted` |
+| `buzz-meet create` | Creates a meeting. Options: `--topic`, `--access open\|trusted\|restricted`, and `--transcribe`, `--notes`, `--record` (each also takes `=off`) for this meeting only |
+| `buzz-meet settings` | Shows what your meetings start automatically, and the file that holds it. Change it with `--transcribe on\|off`, `--notes on\|off`, `--record on\|off` |
 | `buzz-meet status` | Shows which Google account is connected |
 | `buzz-meet logout` | Revokes access at Google and deletes the keychain entry |
 
 Running `auth` again replaces the connection, and the old one is revoked at Google.
+
+### Transcript, notes and recording
+
+A meeting can start a transcript, notes by Gemini and a video recording automatically when the call begins. Google Meet shows its own notice to everyone in the call, and the files go to the Google Drive of the person who created the meeting.
+
+From 0.2.0 the transcript and the notes are on unless you turn them off, and the video recording is off unless you turn it on. Each person chooses in **Settings → Meet Links** in Buzz or with `buzz-meet settings`. The first meeting you create after updating tells you so, once.
+
+Every meeting says on or off for each of the three, so a switch that is off also turns off a default your organisation set to on.
+
+The choice is kept in `~/.config/buzz-meet/settings.json` on that computer. It holds no secrets. On Linux `XDG_CONFIG_HOME` moves it; on macOS it does not, because Buzz would not see a variable set in your shell profile. If the file cannot be read, `buzz-meet create` stops instead of falling back to the defaults, since the defaults turn a transcript on. Delete the file, or set all three with `buzz-meet settings`.
+
+These features need a Google Workspace plan that includes them. When Google refuses the request, `buzz-meet` creates the meeting without any of them and says so in `notice`, which the plugin shows. That fallback has unit tests only: it has not been seen against a real account without these features, and it does not yet try the three one by one.
 
 Output is JSON unless you pass `--format text`, which prints a plain line (just the link, for `create`). Errors go to stderr as `{"error","message","retryable"}` with exit code 1 for usage, 2 for network or Google, 3 when you're not connected or the sign-in expired, and 4 for anything else. That's the same contract as Buzz's own `buzz` CLI.
 
@@ -162,7 +175,7 @@ Put the relay URL, the channel UUIDs and those two values in `.env`, then start 
 | Path | What |
 |---|---|
 | [`src/bin/meet-bot.rs`](src/bin/meet-bot.rs) | The relay bot (`buzz.rs`, `commands.rs`, `config.rs`) |
-| [`src/bin/buzz-meet.rs`](src/bin/buzz-meet.rs) | The per-person CLI (`keystore.rs` for the keychain) |
+| [`src/bin/buzz-meet.rs`](src/bin/buzz-meet.rs) | The per-person CLI (`keystore.rs` for the keychain, `settings.rs` for what meetings start automatically) |
 | [`src/google.rs`](src/google.rs) | Google OAuth (PKCE, refresh, revoke) and Meet `spaces.create`, shared by both |
 | [`plugin/`](plugin/) | The Meet Links plugin, in TypeScript, built from Buzz's plugin template |
 | [`docs/design/per-user-meetings.md`](docs/design/per-user-meetings.md) | Why meetings belong to the person who asks, and how |
@@ -194,6 +207,7 @@ What has been tried for real, on macOS with a Google Workspace account (Internal
 
 - `buzz-meet auth` and `create`: browser sign-in, Keychain storage, and a live Meet room owned by the person who signed in.
 - The plugin: the camera button created a meeting and sent the link to the conversation, both in a channel and inside a thread, and clicking the Join card opened the meeting in the browser.
+- Transcript, notes and recording (15 December 2026, same account): all three started automatically with Meet's notice, with the sign-in scope the plugin already had, and the files arrived by email. The switches in Settings kept their state, and the camera button followed them.
 
 Not tried yet: `meet-bot` against a live Buzz relay, and anything on Linux.
 

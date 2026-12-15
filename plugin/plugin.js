@@ -16,6 +16,18 @@ var CliError = class extends Error {
 		return this.category === "auth_error";
 	}
 };
+/** The `buzz-meet settings` flag that sets each one. */
+var SETTING_FLAGS = {
+	transcription: "transcribe",
+	smartNotes: "notes",
+	recording: "record"
+};
+/** Check `settings`' answer before it reaches the card. */
+function parseDefaults(value) {
+	const defaults = value;
+	if (!defaults || typeof defaults.transcription !== "boolean" || typeof defaults.smartNotes !== "boolean" || typeof defaults.recording !== "boolean") throw new CliError("buzz-meet returned unexpected settings.", "error", false);
+	return defaults;
+}
 var MEET_URL = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}$/;
 /** Turn one finished run into its JSON answer, or throw what went wrong. */
 function parseOutput(output) {
@@ -120,6 +132,8 @@ var inject = [
 var SETTINGS_ID = "account";
 var CREATE_TIMEOUT_MS = 45e3;
 var STATUS_TIMEOUT_MS = 1e4;
+var KEYCHAIN_TIMEOUT_MS = 9e4;
+var KEYCHAIN_HINT_AFTER_MS = 2e3;
 var AUTH_TIMEOUT_MS = 33e4;
 function apply(ctx) {
 	const React = ctx.react;
@@ -185,6 +199,7 @@ function apply(ctx) {
 			try {
 				const meeting = parseMeeting(await runCli(spawn, "create", { timeoutMs: CREATE_TIMEOUT_MS }));
 				const text = draftText(meeting);
+				if (meeting.notice && !tell("Google Meet", meeting.notice)) setProblem(meeting.notice);
 				const to = {
 					channelId,
 					threadRootId,
@@ -250,19 +265,175 @@ function apply(ctx) {
 			alignItems: "center"
 		} }, children);
 	}
+	const MUTED = { color: "color-mix(in srgb, currentColor 65%, transparent)" };
+	const STACK = {
+		display: "flex",
+		flexDirection: "column",
+		gap: "var(--space-2)"
+	};
+	/** A group of settings rows, divided the way the host's own settings are. */
+	function Group({ children }) {
+		const SettingsGroup = ui?.SettingsGroup;
+		return SettingsGroup ? /* @__PURE__ */ React.createElement(SettingsGroup, null, children) : /* @__PURE__ */ React.createElement("div", { style: STACK }, children);
+	}
+	function Action({ children, onClick, disabled, loading, variant = "subtle" }) {
+		const Button = ui?.Button;
+		return Button ? /* @__PURE__ */ React.createElement(Button, {
+			variant,
+			size: "sm",
+			disabled,
+			loading,
+			onClick
+		}, children) : /* @__PURE__ */ React.createElement("button", {
+			type: "button",
+			disabled: disabled || loading,
+			onClick
+		}, children);
+	}
+	/** One row: a title, a line under it, and a control or value at the end. */
+	function InfoRow({ title, subtitle, trailing }) {
+		const PreferenceRow = ui?.PreferenceRow;
+		if (PreferenceRow) return /* @__PURE__ */ React.createElement(PreferenceRow, {
+			title,
+			subtitle,
+			trailing
+		});
+		return /* @__PURE__ */ React.createElement("div", { style: {
+			display: "flex",
+			gap: "var(--space-2)",
+			alignItems: "center"
+		} }, /* @__PURE__ */ React.createElement("div", { style: {
+			flex: "1 1 auto",
+			minWidth: 0
+		} }, /* @__PURE__ */ React.createElement("div", null, title), subtitle && /* @__PURE__ */ React.createElement("div", { style: MUTED }, subtitle)), trailing);
+	}
+	function Toggle({ label, description, checked, disabled, onChange }) {
+		const SwitchPreferenceRow = ui?.SwitchPreferenceRow;
+		if (SwitchPreferenceRow) return /* @__PURE__ */ React.createElement(SwitchPreferenceRow, {
+			label,
+			description,
+			checked,
+			disabled,
+			onCheckedChange: onChange
+		});
+		return /* @__PURE__ */ React.createElement(InfoRow, {
+			title: label,
+			subtitle: description,
+			trailing: /* @__PURE__ */ React.createElement("input", {
+				type: "checkbox",
+				"aria-label": label,
+				checked,
+				disabled,
+				onChange: (event) => onChange(event.currentTarget.checked)
+			})
+		});
+	}
+	const OPTION_ROWS = [
+		[
+			"transcription",
+			"Transcript",
+			"What was said, as a document in your Google Drive."
+		],
+		[
+			"smartNotes",
+			"Notes by Gemini",
+			"A summary with next steps, written by Gemini."
+		],
+		[
+			"recording",
+			"Video recording",
+			"A video of the call, saved to your Google Drive."
+		]
+	];
+	/** What the person's new meetings start automatically. */
+	function MeetingOptions() {
+		const [options, setOptions] = React.useState();
+		const [problem, setProblem] = React.useState();
+		const [saving, setSaving] = React.useState(false);
+		/** Runs `buzz-meet settings` and shows its answer; false when it failed. */
+		const run = React.useCallback(async (args, signal) => {
+			try {
+				const answer = await runCli(spawn, "settings", {
+					args,
+					timeoutMs: STATUS_TIMEOUT_MS,
+					...signal && { signal }
+				});
+				setOptions(parseDefaults(answer));
+				setProblem(void 0);
+				return true;
+			} catch (error) {
+				if (signal?.aborted) return false;
+				setProblem({
+					text: explain(error, "buzz-meet failed").description,
+					outdated: error instanceof CliError && error.category === "user_error"
+				});
+				return false;
+			}
+		}, []);
+		React.useEffect(() => {
+			const controller = new AbortController();
+			run([], controller.signal);
+			return () => controller.abort();
+		}, [run]);
+		async function set(key, on) {
+			const before = options;
+			setOptions((current) => current && {
+				...current,
+				[key]: on
+			});
+			setSaving(true);
+			if (!await run([`--${SETTING_FLAGS[key]}`, on ? "on" : "off"])) setOptions(before);
+			setSaving(false);
+		}
+		if (!options) {
+			if (!problem) return null;
+			if (problem.outdated) return /* @__PURE__ */ React.createElement("p", { role: "alert" }, "Update ", /* @__PURE__ */ React.createElement("code", null, "buzz-meet"), " to choose what your meetings start automatically.");
+			return /* @__PURE__ */ React.createElement(Group, null, /* @__PURE__ */ React.createElement(InfoRow, {
+				title: "Could not read your meeting options",
+				subtitle: problem.text,
+				trailing: /* @__PURE__ */ React.createElement(Action, { onClick: () => void run([]) }, "Try again")
+			}));
+		}
+		return /* @__PURE__ */ React.createElement("div", { style: STACK }, /* @__PURE__ */ React.createElement("h3", { style: { margin: 0 } }, "When a meeting starts"), /* @__PURE__ */ React.createElement(Group, null, OPTION_ROWS.map(([key, label, description]) => /* @__PURE__ */ React.createElement(Toggle, {
+			key,
+			label,
+			description,
+			checked: options[key],
+			disabled: saving,
+			onChange: (on) => void set(key, on)
+		}))), /* @__PURE__ */ React.createElement("p", { style: {
+			...MUTED,
+			margin: 0
+		} }, "Google Meet starts these automatically and tells everyone in the call. Your choice applies to meetings you start from now on. These features need a Google Workspace plan that includes them."), problem && /* @__PURE__ */ React.createElement("p", { role: "alert" }, "Not saved: ", problem.text));
+	}
+	/** The card's frame: what the plugin does, then its rows. */
+	function Card({ children }) {
+		return /* @__PURE__ */ React.createElement("section", { style: {
+			...STACK,
+			gap: "var(--space-panel-inset)"
+		} }, /* @__PURE__ */ React.createElement("p", { style: {
+			...MUTED,
+			margin: 0
+		} }, "Start a Google Meet from the composer. Meetings are created in your own Google account, so you are the host. Your sign-in stays in this computer's keychain; Buzz never sees it."), children);
+	}
 	function GoogleMeetSettings() {
 		const [status, setStatus] = React.useState("loading");
+		const [slow, setSlow] = React.useState(false);
 		const [clientFile, setClientFile] = React.useState("");
 		const [working, setWorking] = React.useState(null);
 		const [failure, setFailure] = React.useState();
 		const refresh = React.useCallback(async (signal) => {
+			const hint = setTimeout(() => setSlow(true), KEYCHAIN_HINT_AFTER_MS);
 			try {
 				setStatus(await runCli(spawn, "status", {
-					timeoutMs: STATUS_TIMEOUT_MS,
+					timeoutMs: KEYCHAIN_TIMEOUT_MS,
 					...signal && { signal }
 				}));
 			} catch (error) {
 				if (!signal?.aborted) setStatus(error instanceof Error ? error : new Error(String(error)));
+			} finally {
+				clearTimeout(hint);
+				setSlow(false);
 			}
 		}, []);
 		React.useEffect(() => {
@@ -300,29 +471,53 @@ function apply(ctx) {
 				refresh();
 			}
 		}
-		const intro = /* @__PURE__ */ React.createElement("p", null, "Meetings you start from the composer are created in your own Google account, so you are the host. Your Google sign-in stays in this computer's keychain, held by the ", /* @__PURE__ */ React.createElement("code", null, "buzz-meet"), " command; Buzz never sees it.");
-		if (status === "loading") return /* @__PURE__ */ React.createElement("section", null, intro, /* @__PURE__ */ React.createElement("p", null, "Checking…"));
 		const failureNote = failure && /* @__PURE__ */ React.createElement("p", { role: "alert" }, failure);
-		if (status instanceof CliUnavailable) return /* @__PURE__ */ React.createElement("section", null, intro, /* @__PURE__ */ React.createElement("p", null, status.message), /* @__PURE__ */ React.createElement("p", null, "Install ", /* @__PURE__ */ React.createElement("code", null, "buzz-meet"), " from", " ", /* @__PURE__ */ React.createElement("code", null, "github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases"), ", then reopen this page."));
-		if (status instanceof Error) return /* @__PURE__ */ React.createElement("section", null, intro, /* @__PURE__ */ React.createElement("p", { role: "alert" }, "Could not check your Google connection: ", status.message));
-		if (status.connected) return /* @__PURE__ */ React.createElement("section", null, intro, /* @__PURE__ */ React.createElement(Row, null, /* @__PURE__ */ React.createElement("span", null, "Connected as ", /* @__PURE__ */ React.createElement("strong", null, status.email ?? "your Google account"), "."), /* @__PURE__ */ React.createElement("button", {
-			type: "button",
-			disabled: working !== null,
-			onClick: () => void disconnect()
-		}, working === "logout" ? "Disconnecting…" : "Disconnect")), failureNote);
-		return /* @__PURE__ */ React.createElement("section", null, intro, /* @__PURE__ */ React.createElement("p", null, "Your organisation's OAuth client file (a Google Cloud ", /* @__PURE__ */ React.createElement("em", null, "Desktop app"), " client, usually ", /* @__PURE__ */ React.createElement("code", null, "client_secret_….json"), "):"), /* @__PURE__ */ React.createElement(Row, null, /* @__PURE__ */ React.createElement("input", {
-			type: "text",
-			"aria-label": "OAuth client file",
-			placeholder: "~/Downloads/client_secret_….json",
+		if (status === "loading") return /* @__PURE__ */ React.createElement(Card, null, /* @__PURE__ */ React.createElement(Group, null, /* @__PURE__ */ React.createElement(InfoRow, {
+			title: "Google account",
+			subtitle: slow ? "If macOS asks for your keychain password, enter it and choose Always Allow." : "Checking…"
+		})));
+		if (status instanceof CliUnavailable) return /* @__PURE__ */ React.createElement(Card, null, /* @__PURE__ */ React.createElement(Group, null, /* @__PURE__ */ React.createElement(InfoRow, {
+			title: "buzz-meet is not installed",
+			subtitle: /* @__PURE__ */ React.createElement(React.Fragment, null, status.message, " Install it from", " ", /* @__PURE__ */ React.createElement("code", null, "github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases"), ", then reopen this page.")
+		})));
+		if (status instanceof Error) return /* @__PURE__ */ React.createElement(Card, null, /* @__PURE__ */ React.createElement(Group, null, /* @__PURE__ */ React.createElement(InfoRow, {
+			title: "Could not check your Google connection",
+			subtitle: status.message,
+			trailing: /* @__PURE__ */ React.createElement(Action, { onClick: () => {
+				setStatus("loading");
+				refresh();
+			} }, "Try again")
+		})));
+		if (status.connected) return /* @__PURE__ */ React.createElement(Card, null, /* @__PURE__ */ React.createElement(Group, null, /* @__PURE__ */ React.createElement(InfoRow, {
+			title: "Google account",
+			subtitle: status.email ?? "Connected",
+			trailing: /* @__PURE__ */ React.createElement(Action, {
+				disabled: working !== null,
+				loading: working === "logout",
+				onClick: () => void disconnect()
+			}, "Disconnect")
+		})), failureNote, /* @__PURE__ */ React.createElement(MeetingOptions, null));
+		const Field = ui?.Field;
+		const Input = ui?.Input;
+		const fileLabel = "OAuth client file";
+		const fileHelp = "Your organisation's Google Cloud Desktop app client, usually client_secret_….json.";
+		const filePlaceholder = "~/Downloads/client_secret_….json";
+		return /* @__PURE__ */ React.createElement(Card, null, /* @__PURE__ */ React.createElement("h3", { style: { margin: 0 } }, "Connect your Google account"), Field && Input ? /* @__PURE__ */ React.createElement(Field, {
+			label: fileLabel,
+			description: fileHelp
+		}, /* @__PURE__ */ React.createElement(Input, {
 			value: clientFile,
-			onChange: (event) => setClientFile(event.currentTarget.value),
-			style: {
-				flex: "1 1 16rem",
-				minWidth: 0
-			}
-		}), /* @__PURE__ */ React.createElement("button", {
-			type: "button",
+			placeholder: filePlaceholder,
+			onValueChange: (value) => setClientFile(value)
+		})) : /* @__PURE__ */ React.createElement("label", { style: STACK }, /* @__PURE__ */ React.createElement("span", null, fileLabel), /* @__PURE__ */ React.createElement("input", {
+			type: "text",
+			placeholder: filePlaceholder,
+			value: clientFile,
+			onChange: (event) => setClientFile(event.currentTarget.value)
+		}), /* @__PURE__ */ React.createElement("span", { style: MUTED }, fileHelp)), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement(Action, {
+			variant: "prominent",
 			disabled: working !== null,
+			loading: working === "auth",
 			onClick: () => void connect()
 		}, working === "auth" ? "Finish signing in in your browser…" : "Connect Google account")), failureNote);
 	}

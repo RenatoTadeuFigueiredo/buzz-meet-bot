@@ -8,7 +8,7 @@
 import type { Host } from "@buzz/author";
 
 /** The `id`s of the manifest's `host.processes`. */
-export type ProcessId = "create" | "status" | "auth" | "logout";
+export type ProcessId = "create" | "status" | "auth" | "logout" | "settings";
 
 type Spawn = NonNullable<Host["spawn"]>;
 
@@ -41,7 +41,41 @@ export type Meeting = Readonly<{
   topic: string | null;
   accessType: string;
   owner: string | null;
+  /** What Meet starts automatically in this meeting; absent from an older CLI. */
+  transcription?: boolean;
+  smartNotes?: boolean;
+  recording?: boolean;
+  /** Something the person should read, such as Google refusing the transcript. */
+  notice?: string | null;
 }>;
+
+/** What `buzz-meet settings` prints: what new meetings start automatically. */
+export type Defaults = Readonly<{
+  transcription: boolean;
+  smartNotes: boolean;
+  recording: boolean;
+}>;
+
+/** The `buzz-meet settings` flag that sets each one. */
+export const SETTING_FLAGS = {
+  transcription: "transcribe",
+  smartNotes: "notes",
+  recording: "record",
+} as const satisfies Record<keyof Defaults, string>;
+
+/** Check `settings`' answer before it reaches the card. */
+export function parseDefaults(value: unknown): Defaults {
+  const defaults = value as Partial<Defaults> | null;
+  if (
+    !defaults ||
+    typeof defaults.transcription !== "boolean" ||
+    typeof defaults.smartNotes !== "boolean" ||
+    typeof defaults.recording !== "boolean"
+  ) {
+    throw new CliError("buzz-meet returned unexpected settings.", "error", false);
+  }
+  return defaults as Defaults;
+}
 
 /** What `buzz-meet status` and `buzz-meet auth` print. */
 export type Status = Readonly<{

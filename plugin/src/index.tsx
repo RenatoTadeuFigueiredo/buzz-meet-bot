@@ -13,11 +13,14 @@ import type { ComponentType, ReactNode } from "react";
 import {
   CliError,
   CliUnavailable,
+  type Defaults,
   draftText,
   isMeetLink,
   meetCode,
+  parseDefaults,
   parseMeeting,
   runCli,
+  SETTING_FLAGS,
   type Status,
 } from "./cli.ts";
 import { postMessage, type Messages } from "./post.ts";
@@ -27,6 +30,12 @@ export const inject = ["react", "conversation", "settingsCards", "host"];
 const SETTINGS_ID = "account";
 const CREATE_TIMEOUT_MS = 45_000;
 const STATUS_TIMEOUT_MS = 10_000;
+// After an update macOS asks for the keychain password before `buzz-meet` can
+// answer. The Settings card is the first thing to hit that prompt, so its
+// check gives the person time to type instead of ending the process.
+const KEYCHAIN_TIMEOUT_MS = 90_000;
+// A check that takes this long is probably waiting on that prompt.
+const KEYCHAIN_HINT_AFTER_MS = 2_000;
 // The CLI waits up to five minutes for the browser sign-in.
 const AUTH_TIMEOUT_MS = 330_000;
 
@@ -37,7 +46,17 @@ type Notices = {
     options?: { signal?: AbortSignal },
   ): Promise<string | undefined>;
 };
-type Ui = { IconButton?: ComponentType<Record<string, unknown>> };
+/** The host's own controls. Older hosts lack some, so each use has a plain fallback. */
+type Control = ComponentType<Record<string, unknown>>;
+type Ui = {
+  IconButton?: Control;
+  Button?: Control;
+  Input?: Control;
+  Field?: Control;
+  SettingsGroup?: Control;
+  PreferenceRow?: Control;
+  SwitchPreferenceRow?: Control;
+};
 /** `registerLinkPreview` is newer than the author types this plugin builds against. */
 type LinkPreviews = {
   registerLinkPreview?: (renderer: {
@@ -121,6 +140,9 @@ export function apply(ctx: Context) {
           await runCli(spawn, "create", { timeoutMs: CREATE_TIMEOUT_MS }),
         );
         const text = draftText(meeting);
+        // What the person should read about this meeting, such as Google
+        // refusing the transcript. It does not stop the link from going out.
+        if (meeting.notice && !tell("Google Meet", meeting.notice)) setProblem(meeting.notice);
         // Where the person clicked, even if they moved on while Google answered.
         const to = {
           channelId,
@@ -200,23 +222,233 @@ export function apply(ctx: Context) {
     );
   }
 
+  const MUTED = { color: "color-mix(in srgb, currentColor 65%, transparent)" } as const;
+  const STACK = { display: "flex", flexDirection: "column", gap: "var(--space-2)" } as const;
+
+  /** A group of settings rows, divided the way the host's own settings are. */
+  function Group({ children }: { children: ReactNode }) {
+    const SettingsGroup = ui?.SettingsGroup;
+    return SettingsGroup ? <SettingsGroup>{children}</SettingsGroup> : <div style={STACK}>{children}</div>;
+  }
+
+  function Action({
+    children,
+    onClick,
+    disabled,
+    loading,
+    variant = "subtle",
+  }: {
+    children: ReactNode;
+    onClick(): void;
+    disabled?: boolean;
+    loading?: boolean;
+    variant?: "prominent" | "subtle";
+  }) {
+    const Button = ui?.Button;
+    return Button ? (
+      <Button variant={variant} size="sm" disabled={disabled} loading={loading} onClick={onClick}>
+        {children}
+      </Button>
+    ) : (
+      <button type="button" disabled={disabled || loading} onClick={onClick}>
+        {children}
+      </button>
+    );
+  }
+
+  /** One row: a title, a line under it, and a control or value at the end. */
+  function InfoRow({
+    title,
+    subtitle,
+    trailing,
+  }: {
+    title: ReactNode;
+    subtitle?: ReactNode;
+    trailing?: ReactNode;
+  }) {
+    const PreferenceRow = ui?.PreferenceRow;
+    if (PreferenceRow) return <PreferenceRow title={title} subtitle={subtitle} trailing={trailing} />;
+    return (
+      <div style={{ display: "flex", gap: "var(--space-2)", alignItems: "center" }}>
+        <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+          <div>{title}</div>
+          {subtitle && <div style={MUTED}>{subtitle}</div>}
+        </div>
+        {trailing}
+      </div>
+    );
+  }
+
+  function Toggle({
+    label,
+    description,
+    checked,
+    disabled,
+    onChange,
+  }: {
+    label: string;
+    description: string;
+    checked: boolean;
+    disabled: boolean;
+    onChange(on: boolean): void;
+  }) {
+    const SwitchPreferenceRow = ui?.SwitchPreferenceRow;
+    if (SwitchPreferenceRow) {
+      return (
+        <SwitchPreferenceRow
+          label={label}
+          description={description}
+          checked={checked}
+          disabled={disabled}
+          onCheckedChange={onChange}
+        />
+      );
+    }
+    return (
+      <InfoRow
+        title={label}
+        subtitle={description}
+        trailing={
+          <input
+            type="checkbox"
+            aria-label={label}
+            checked={checked}
+            disabled={disabled}
+            onChange={(event) => onChange(event.currentTarget.checked)}
+          />
+        }
+      />
+    );
+  }
+
+  const OPTION_ROWS: readonly (readonly [keyof Defaults, string, string])[] = [
+    ["transcription", "Transcript", "What was said, as a document in your Google Drive."],
+    ["smartNotes", "Notes by Gemini", "A summary with next steps, written by Gemini."],
+    ["recording", "Video recording", "A video of the call, saved to your Google Drive."],
+  ];
+
+  /** What the person's new meetings start automatically. */
+  function MeetingOptions() {
+    const [options, setOptions] = React.useState<Defaults>();
+    const [problem, setProblem] = React.useState<{ text: string; outdated: boolean }>();
+    const [saving, setSaving] = React.useState(false);
+
+    /** Runs `buzz-meet settings` and shows its answer; false when it failed. */
+    const run = React.useCallback(async (args: readonly string[], signal?: AbortSignal) => {
+      try {
+        const answer = await runCli(spawn, "settings", {
+          args,
+          timeoutMs: STATUS_TIMEOUT_MS,
+          ...(signal && { signal }),
+        });
+        setOptions(parseDefaults(answer));
+        setProblem(undefined);
+        return true;
+      } catch (error) {
+        if (signal?.aborted) return false;
+        setProblem({
+          text: explain(error, "buzz-meet failed").description,
+          // A buzz-meet from before `settings` existed rejects it as a usage error.
+          outdated: error instanceof CliError && error.category === "user_error",
+        });
+        return false;
+      }
+    }, []);
+
+    React.useEffect(() => {
+      const controller = new AbortController();
+      void run([], controller.signal);
+      return () => controller.abort();
+    }, [run]);
+
+    async function set(key: keyof Defaults, on: boolean) {
+      const before = options;
+      // Show the choice at once, and put it back if it could not be saved.
+      setOptions((current) => current && { ...current, [key]: on });
+      setSaving(true);
+      if (!(await run([`--${SETTING_FLAGS[key]}`, on ? "on" : "off"]))) setOptions(before);
+      setSaving(false);
+    }
+
+    if (!options) {
+      if (!problem) return null;
+      if (problem.outdated) {
+        return (
+          <p role="alert">
+            Update <code>buzz-meet</code> to choose what your meetings start automatically.
+          </p>
+        );
+      }
+      return (
+        <Group>
+          <InfoRow
+            title="Could not read your meeting options"
+            subtitle={problem.text}
+            trailing={<Action onClick={() => void run([])}>Try again</Action>}
+          />
+        </Group>
+      );
+    }
+    return (
+      <div style={STACK}>
+        <h3 style={{ margin: 0 }}>When a meeting starts</h3>
+        <Group>
+          {OPTION_ROWS.map(([key, label, description]) => (
+            <Toggle
+              key={key}
+              label={label}
+              description={description}
+              checked={options[key]}
+              disabled={saving}
+              onChange={(on) => void set(key, on)}
+            />
+          ))}
+        </Group>
+        <p style={{ ...MUTED, margin: 0 }}>
+          Google Meet starts these automatically and tells everyone in the call. Your choice
+          applies to meetings you start from now on. These features need a Google Workspace
+          plan that includes them.
+        </p>
+        {problem && <p role="alert">Not saved: {problem.text}</p>}
+      </div>
+    );
+  }
+
+  /** The card's frame: what the plugin does, then its rows. */
+  function Card({ children }: { children?: ReactNode }) {
+    return (
+      <section style={{ ...STACK, gap: "var(--space-panel-inset)" }}>
+        <p style={{ ...MUTED, margin: 0 }}>
+          Start a Google Meet from the composer. Meetings are created in your own Google
+          account, so you are the host. Your sign-in stays in this computer's keychain;
+          Buzz never sees it.
+        </p>
+        {children}
+      </section>
+    );
+  }
   function GoogleMeetSettings() {
     const [status, setStatus] = React.useState<Status | "loading" | Error>("loading");
+    const [slow, setSlow] = React.useState(false);
     const [clientFile, setClientFile] = React.useState("");
     const [working, setWorking] = React.useState<"auth" | "logout" | null>(null);
     // The last Connect or Disconnect failure, shown in the card.
     const [failure, setFailure] = React.useState<string>();
 
     const refresh = React.useCallback(async (signal?: AbortSignal) => {
+      const hint = setTimeout(() => setSlow(true), KEYCHAIN_HINT_AFTER_MS);
       try {
         setStatus(
           await runCli<Status>(spawn, "status", {
-            timeoutMs: STATUS_TIMEOUT_MS,
+            timeoutMs: KEYCHAIN_TIMEOUT_MS,
             ...(signal && { signal }),
           }),
         );
       } catch (error) {
         if (!signal?.aborted) setStatus(error instanceof Error ? error : new Error(String(error)));
+      } finally {
+        clearTimeout(hint);
+        setSlow(false);
       }
     }, []);
 
@@ -258,76 +490,119 @@ export function apply(ctx: Context) {
       }
     }
 
-    const intro = (
-      <p>
-        Meetings you start from the composer are created in your own Google account, so
-        you are the host. Your Google sign-in stays in this computer's keychain, held by
-        the <code>buzz-meet</code> command; Buzz never sees it.
-      </p>
-    );
-
-    if (status === "loading") {
-      return <section>{intro}<p>Checking…</p></section>;
-    }
     const failureNote = failure && <p role="alert">{failure}</p>;
 
+    if (status === "loading") {
+      return (
+        <Card>
+          <Group>
+            <InfoRow
+              title="Google account"
+              subtitle={
+                slow
+                  ? "If macOS asks for your keychain password, enter it and choose Always Allow."
+                  : "Checking…"
+              }
+            />
+          </Group>
+        </Card>
+      );
+    }
     if (status instanceof CliUnavailable) {
       return (
-        <section>
-          {intro}
-          <p>{status.message}</p>
-          <p>
-            Install <code>buzz-meet</code> from{" "}
-            <code>github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases</code>, then reopen this
-            page.
-          </p>
-        </section>
+        <Card>
+          <Group>
+            <InfoRow
+              title="buzz-meet is not installed"
+              subtitle={
+                <>
+                  {status.message} Install it from{" "}
+                  <code>github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases</code>, then reopen
+                  this page.
+                </>
+              }
+            />
+          </Group>
+        </Card>
       );
     }
     if (status instanceof Error) {
       return (
-        <section>
-          {intro}
-          <p role="alert">Could not check your Google connection: {status.message}</p>
-        </section>
+        <Card>
+          <Group>
+            <InfoRow
+              title="Could not check your Google connection"
+              subtitle={status.message}
+              trailing={<Action onClick={() => { setStatus("loading"); void refresh(); }}>Try again</Action>}
+            />
+          </Group>
+        </Card>
       );
     }
     if (status.connected) {
       return (
-        <section>
-          {intro}
-          <Row>
-            <span>Connected as <strong>{status.email ?? "your Google account"}</strong>.</span>
-            <button type="button" disabled={working !== null} onClick={() => void disconnect()}>
-              {working === "logout" ? "Disconnecting…" : "Disconnect"}
-            </button>
-          </Row>
+        <Card>
+          <Group>
+            <InfoRow
+              title="Google account"
+              subtitle={status.email ?? "Connected"}
+              trailing={
+                <Action
+                  disabled={working !== null}
+                  loading={working === "logout"}
+                  onClick={() => void disconnect()}
+                >
+                  Disconnect
+                </Action>
+              }
+            />
+          </Group>
           {failureNote}
-        </section>
+          <MeetingOptions />
+        </Card>
       );
     }
+    const Field = ui?.Field;
+    const Input = ui?.Input;
+    const fileLabel = "OAuth client file";
+    const fileHelp =
+      "Your organisation's Google Cloud Desktop app client, usually client_secret_….json.";
+    const filePlaceholder = "~/Downloads/client_secret_….json";
     return (
-      <section>
-        {intro}
-        <p>
-          Your organisation's OAuth client file (a Google Cloud <em>Desktop app</em> client,
-          usually <code>client_secret_….json</code>):
-        </p>
-        <Row>
-          <input
-            type="text"
-            aria-label="OAuth client file"
-            placeholder="~/Downloads/client_secret_….json"
-            value={clientFile}
-            onChange={(event) => setClientFile(event.currentTarget.value)}
-            style={{ flex: "1 1 16rem", minWidth: 0 }}
-          />
-          <button type="button" disabled={working !== null} onClick={() => void connect()}>
+      <Card>
+        <h3 style={{ margin: 0 }}>Connect your Google account</h3>
+        {Field && Input ? (
+          <Field label={fileLabel} description={fileHelp}>
+            <Input
+              value={clientFile}
+              placeholder={filePlaceholder}
+              onValueChange={(value: string) => setClientFile(value)}
+            />
+          </Field>
+        ) : (
+          <label style={STACK}>
+            <span>{fileLabel}</span>
+            <input
+              type="text"
+              placeholder={filePlaceholder}
+              value={clientFile}
+              onChange={(event) => setClientFile(event.currentTarget.value)}
+            />
+            <span style={MUTED}>{fileHelp}</span>
+          </label>
+        )}
+        <div>
+          <Action
+            variant="prominent"
+            disabled={working !== null}
+            loading={working === "auth"}
+            onClick={() => void connect()}
+          >
             {working === "auth" ? "Finish signing in in your browser…" : "Connect Google account"}
-          </button>
-        </Row>
+          </Action>
+        </div>
         {failureNote}
-      </section>
+      </Card>
     );
   }
 

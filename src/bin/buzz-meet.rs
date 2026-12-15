@@ -12,8 +12,9 @@ use std::path::PathBuf;
 
 use buzz_meet::{
     commands,
-    google::{self, AccessType, ApiError, MeetClient},
+    google::{self, AccessType, ApiError, Artifacts, MeetClient},
     keystore::{self, KeystoreError, StoredCredentials},
+    settings::{self as saved_settings, Settings},
 };
 use clap::{Parser, Subcommand, ValueEnum};
 use serde_json::{json, Value};
@@ -71,11 +72,63 @@ enum Command {
             ignore_case = true
         )]
         access: Access,
+        /// Start a transcript automatically, for this meeting: --transcribe
+        /// or --transcribe=off. Without it, your saved setting decides.
+        #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "on", ignore_case = true)]
+        transcribe: Option<Switch>,
+        /// Have Gemini take notes automatically: --notes or --notes=off.
+        #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "on", ignore_case = true)]
+        notes: Option<Switch>,
+        /// Start a video recording automatically: --record or --record=off.
+        #[arg(long, value_enum, num_args = 0..=1, require_equals = true, default_missing_value = "on", ignore_case = true)]
+        record: Option<Switch>,
+    },
+    /// Show, or change, what your meetings start automatically.
+    Settings {
+        /// Transcript: on or off.
+        #[arg(long, value_enum, ignore_case = true)]
+        transcribe: Option<Switch>,
+        /// Notes by Gemini: on or off.
+        #[arg(long, value_enum, ignore_case = true)]
+        notes: Option<Switch>,
+        /// Video recording: on or off.
+        #[arg(long, value_enum, ignore_case = true)]
+        record: Option<Switch>,
     },
     /// Show which Google account is connected.
     Status,
     /// Revoke the connection at Google and remove it from the keychain.
     Logout,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq, ValueEnum)]
+enum Switch {
+    On,
+    Off,
+}
+
+/// The `--transcribe`, `--notes` and `--record` flags. Each one that was
+/// given wins over the saved setting.
+#[derive(Copy, Clone)]
+struct Flags {
+    transcribe: Option<Switch>,
+    notes: Option<Switch>,
+    record: Option<Switch>,
+}
+
+impl Flags {
+    fn any(self) -> bool {
+        self.transcribe.is_some() || self.notes.is_some() || self.record.is_some()
+    }
+
+    fn over(self, saved: Settings) -> Settings {
+        let pick = |flag: Option<Switch>, saved: bool| flag.map_or(saved, |s| s == Switch::On);
+        Settings {
+            transcription: pick(self.transcribe, saved.transcription),
+            smart_notes: pick(self.notes, saved.smart_notes),
+            recording: pick(self.record, saved.recording),
+        }
+    }
 }
 
 #[derive(Copy, Clone, ValueEnum)]
@@ -206,7 +259,7 @@ fn main() {
         }
     };
     let format = cli.format;
-    match runtime.block_on(run(cli.command)) {
+    match runtime.block_on(run(cli.command, format)) {
         Ok(output) => emit(format, &output),
         Err(e) => {
             print_error(&e);
@@ -228,14 +281,36 @@ fn emit(format: OutputFormat, output: &Output) {
     }
 }
 
-async fn run(command: Command) -> Result<Output, CliError> {
+async fn run(command: Command, format: OutputFormat) -> Result<Output, CliError> {
     match command {
         Command::Auth {
             client_file,
             client_id,
             client_secret,
         } => auth(client_file, client_id, client_secret).await,
-        Command::Create { topic, access } => create(topic, access.into()).await,
+        Command::Create {
+            topic,
+            access,
+            record,
+            transcribe,
+            notes,
+        } => {
+            let flags = Flags {
+                transcribe,
+                notes,
+                record,
+            };
+            create(topic, access.into(), flags, format).await
+        }
+        Command::Settings {
+            transcribe,
+            notes,
+            record,
+        } => settings(Flags {
+            transcribe,
+            notes,
+            record,
+        }),
         Command::Status => status(),
         Command::Logout => logout().await,
     }
@@ -324,11 +399,68 @@ fn parse_client_json(text: &str) -> Result<(String, String), String> {
     Ok((field("client_id")?, field("client_secret")?))
 }
 
-async fn create(topic: Option<String>, access: AccessType) -> Result<Output, CliError> {
+/// Told to the person when Google takes the meeting but not what was asked
+/// to start with it.
+const REFUSED_NOTICE: &str = "Google did not accept the transcript, notes or recording, \
+     so the meeting was created without them. To stop asking for them, turn them off in \
+     Settings → Meet Links or with `buzz-meet settings`.";
+
+/// Told once, with the first meeting created after automatic artifacts arrived.
+const FIRST_TIME_NOTICE: &str = "Meetings you start now turn on a transcript and notes by \
+     Gemini. Google Meet tells everyone in the call. Change this in Settings → Meet Links \
+     or with `buzz-meet settings`.";
+
+/// Google rejected the request to create the space itself, which is what we
+/// expect an account without transcripts, notes or recording to get when it
+/// asks for them. Not seen against such an account yet.
+fn refused(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<ApiError>().is_some_and(|api| {
+        api.endpoint == google::SPACES_CREATE
+            && !api.needs_reauth()
+            && matches!(api.status, 400 | 403)
+    })
+}
+
+fn settings_error(err: anyhow::Error) -> CliError {
+    CliError::Other(format!("{err:#}"))
+}
+
+async fn create(
+    topic: Option<String>,
+    access: AccessType,
+    flags: Flags,
+    format: OutputFormat,
+) -> Result<Output, CliError> {
     let creds = keystore::load()?.ok_or_else(not_connected)?;
     let topic = topic.as_deref().and_then(commands::clean_topic);
+    let saved = saved_settings::load().map_err(settings_error)?;
+    let first_time = saved.is_none();
+    let wanted = flags.over(saved.unwrap_or_default()).artifacts();
     let mut meet = MeetClient::new(creds.google(), access).map_err(CliError::from_google)?;
-    let uri = meet.create_meeting().await.map_err(CliError::from_google)?;
+    let (uri, artifacts, notice) = match meet.create_meeting_with(wanted).await {
+        Ok(uri) => {
+            let notice = (first_time && wanted.any()).then_some(FIRST_TIME_NOTICE);
+            (uri, wanted, notice)
+        }
+        // A meeting without them is better than no meeting.
+        Err(e) if refused(&e) => {
+            eprintln!("warning: {e:#}");
+            let uri = meet.create_meeting().await.map_err(CliError::from_google)?;
+            let notice = wanted.any().then_some(REFUSED_NOTICE);
+            (uri, Artifacts::default(), notice)
+        }
+        Err(e) => return Err(CliError::from_google(e)),
+    };
+    if first_time {
+        // Writing the file is what makes the first-time notice appear once.
+        // The meeting exists, so a failure here must not lose its link.
+        if let Err(e) = saved_settings::save(Settings::default()) {
+            eprintln!("warning: could not save your meeting settings ({e:#})");
+        }
+    }
+    if let (OutputFormat::Text, Some(notice)) = (format, notice) {
+        eprintln!("{notice}");
+    }
     Ok(Output {
         json: json!({
             "type": MEETING_TYPE,
@@ -336,9 +468,49 @@ async fn create(topic: Option<String>, access: AccessType) -> Result<Output, Cli
             "meetingUri": uri,
             "topic": topic,
             "accessType": access.as_api(),
+            "transcription": artifacts.transcription,
+            "smartNotes": artifacts.smart_notes,
+            "recording": artifacts.recording,
+            "notice": notice,
             "owner": creds.email,
         }),
         text: uri,
+    })
+}
+
+/// Show the saved settings, after applying any flags to them.
+fn settings(flags: Flags) -> Result<Output, CliError> {
+    let saved = match saved_settings::load() {
+        Ok(saved) => saved,
+        // Setting all three replaces a file that cannot be read.
+        Err(_)
+            if flags
+                .transcribe
+                .and(flags.notes)
+                .and(flags.record)
+                .is_some() =>
+        {
+            None
+        }
+        Err(e) => return Err(settings_error(e)),
+    };
+    let next = flags.over(saved.unwrap_or_default());
+    if flags.any() && saved != Some(next) {
+        saved_settings::save(next).map_err(settings_error)?;
+    }
+    let file = saved_settings::path().map_err(settings_error)?;
+    let mut json = serde_json::to_value(next).map_err(|e| CliError::Other(e.to_string()))?;
+    json["file"] = json!(file);
+    let word = |on: bool| if on { "on" } else { "off" };
+    Ok(Output {
+        json,
+        text: format!(
+            "Transcript {}, notes {}, video recording {}. Saved in {}.",
+            word(next.transcription),
+            word(next.smart_notes),
+            word(next.recording),
+            file.display()
+        ),
     })
 }
 
@@ -452,6 +624,55 @@ mod tests {
         assert_eq!(e.exit_code(), 2);
         let e = CliError::from_google(api(403, "PERMISSION_DENIED"));
         assert_eq!((e.category(), e.retryable()), ("google_error", false));
+    }
+
+    #[test]
+    fn flags_win_over_saved_settings_and_absent_flags_keep_them() {
+        let parse = |args: &[&str]| {
+            let mut all = vec!["buzz-meet", "create"];
+            all.extend_from_slice(args);
+            match Cli::try_parse_from(all).unwrap().command {
+                Command::Create {
+                    record,
+                    transcribe,
+                    notes,
+                    ..
+                } => Flags {
+                    transcribe,
+                    notes,
+                    record,
+                },
+                _ => unreachable!(),
+            }
+        };
+        let saved = Settings::default();
+        assert!(!parse(&[]).any());
+        assert_eq!(parse(&[]).over(saved), saved);
+        let s = parse(&["--record", "--notes=OFF"]).over(saved);
+        assert!(s.recording && !s.smart_notes && s.transcription);
+        assert!(!parse(&["--transcribe=off"]).over(saved).transcription);
+        assert!(Cli::try_parse_from(["buzz-meet", "settings", "--record", "on"]).is_ok());
+        assert!(Cli::try_parse_from(["buzz-meet", "settings", "--record", "maybe"]).is_err());
+    }
+
+    #[test]
+    fn only_a_refused_space_falls_back_to_a_plain_meeting() {
+        let api = |endpoint, status, body: &str| {
+            anyhow::Error::new(ApiError {
+                endpoint,
+                status,
+                body: body.into(),
+            })
+        };
+        let create = google::SPACES_CREATE;
+        assert!(refused(&api(create, 403, "PERMISSION_DENIED")));
+        assert!(refused(&api(create, 400, "FAILED_PRECONDITION")));
+        assert!(!refused(&api(create, 401, "")));
+        assert!(!refused(&api(create, 503, "unavailable")));
+        let token = "Google token endpoint";
+        assert!(!refused(&api(token, 400, r#"{"error":"invalid_grant"}"#)));
+        assert!(!refused(&api(token, 403, "access_denied")));
+        assert!(!refused(&anyhow::anyhow!("no network")));
     }
 
     #[test]

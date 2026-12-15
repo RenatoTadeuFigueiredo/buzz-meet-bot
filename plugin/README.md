@@ -10,7 +10,7 @@ What it adds:
 
 - A camera button in the composer. Click it and a meeting is created in your Google account, then `Google Meet: https://meet.google.com/…` is sent to the conversation as your own message (as a reply if you're in a thread). Anyone there can join, from desktop, mobile or web. If Buzz doesn't let the plugin send in that conversation, the link lands in your draft instead.
 - A Join card under Meet links in messages. Clicking it opens the meeting in your browser. It shows up on Buzz versions that support link previews.
-- A card in **Settings → Meet Links** to connect or disconnect your Google account.
+- A card in **Settings → Meet Links** to connect or disconnect your Google account, and to choose what your meetings start automatically: a transcript and notes by Gemini (on unless you turn them off) and a video recording (off unless you turn it on). Google Meet tells everyone in the call. These features need a Google Workspace plan that includes them.
 
 The plugin doesn't hold any Google token. It runs the `buzz-meet` command on your computer, which keeps your sign-in in the macOS Keychain or the Linux Secret Service. Buzz's bundled GitHub plugin does the same with `gh`.
 
@@ -19,12 +19,12 @@ The plugin doesn't hold any Google token. It runs the `buzz-meet` command on you
 1. Install `buzz-meet`. There are prebuilt binaries for macOS and Linux ([steps](../README.md#install-buzz-meet)), or you can build it with [Rust](https://rustup.rs):
 
    ```sh
-   cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --tag v0.1.0 --bin buzz-meet
+   cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --tag v0.2.0 --bin buzz-meet
    ```
 
 2. Get your organisation's OAuth client file. In Google Cloud, enable the Google Meet REST API and create an OAuth client of type **Desktop app** (with an Internal consent screen, for a Workspace organisation), then download its JSON. One client is enough for the whole organisation, since everyone signs in with their own account.
 
-3. Add the plugin. In Buzz, open **Settings → Plugins → Add** and give it this repository with the folder `plugin`. Buzz will show that the plugin may run `buzz-meet create`, `status`, `auth` and `logout`, and nothing else.
+3. Add the plugin. In Buzz, open **Settings → Plugins → Add** and give it this repository with the folder `plugin`. Buzz will show that the plugin may run `buzz-meet create`, `status`, `auth`, `logout` and `settings`, and nothing else.
 
 4. Connect. In **Settings → Meet Links**, type the path to the client file (`~/Downloads/…` is fine), choose **Connect Google account** and sign in in your browser.
 
@@ -36,6 +36,7 @@ The plugin doesn't hold any Google token. It runs the `buzz-meet` command on you
 | Process `buzz-meet status` | Settings: which account is connected |
 | Process `buzz-meet auth` | Settings: Connect (opens your browser) |
 | Process `buzz-meet logout` | Settings: Disconnect (revokes access at Google) |
+| Process `buzz-meet settings` | Settings: whether your meetings start a transcript, notes by Gemini or a video recording automatically |
 
 It asks for no network origins, files, MCP or agent hooks. All the Google calls happen inside `buzz-meet`.
 

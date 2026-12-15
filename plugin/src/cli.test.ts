@@ -6,6 +6,7 @@ import {
   draftText,
   isMeetLink,
   meetCode,
+  parseDefaults,
   parseMeeting,
   parseOutput,
   runCli,
@@ -96,4 +97,11 @@ test("a process that outlives its deadline is killed", async () => {
   });
   await assert.rejects(runCli(spawn, "create", { timeoutMs: 20 }), { name: "TimeoutError" });
   assert.ok(killed);
+});
+
+test("settings are checked before they reach the card", () => {
+  const ok = { transcription: true, smartNotes: true, recording: false };
+  assert.deepEqual(parseDefaults(ok), ok);
+  assert.throws(() => parseDefaults({ transcription: true }), CliError);
+  assert.throws(() => parseDefaults(null), CliError);
 });

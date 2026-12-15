@@ -2,7 +2,7 @@
   "id": "io.github.renatotadeufigueiredo.buzz-meet",
   "name": "Meet Links",
   "apiVersion": 1,
-  "description": "Start a Google Meet from the composer, hosted in your own Google account, and send the link to the conversation. A community plugin, not made by Google. It uses the buzz-meet command, which keeps your Google sign-in in the system keychain.",
+  "description": "Start a Google Meet from the composer in your own Google account and send the link to the conversation. Meetings start a transcript and notes by Gemini unless you turn that off in Settings. A community plugin, not made by Google. It runs the buzz-meet command.",
   "discovery": {
     "category": "communication",
     "tags": [
@@ -39,6 +39,13 @@
         "program": "buzz-meet",
         "args": [
           "logout"
+        ]
+      },
+      {
+        "id": "settings",
+        "program": "buzz-meet",
+        "args": [
+          "settings"
         ]
       }
     ]

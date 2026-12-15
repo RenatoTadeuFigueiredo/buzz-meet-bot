@@ -5,6 +5,12 @@ description: |
   so everyone there can join, including people on Buzz mobile and web. Meet
   links in messages get a Join card.
 
+  Meetings can start a transcript, notes by Gemini and a video recording
+  automatically. The transcript and the notes are on by default and the video
+  recording is off; each person changes that in Settings. Google Meet tells
+  everyone in the call. These features need a Google Workspace plan that
+  includes them.
+
   The plugin doesn't hold any Google token. It runs the buzz-meet command on
   your computer, which keeps your sign-in in the macOS Keychain or the Linux
   Secret Service, the same way Buzz's GitHub plugin uses gh.
@@ -18,7 +24,7 @@ demo:
 setup:
   - title: Install buzz-meet
     detail: The command that signs in to Google and creates the meetings. There are prebuilt binaries for macOS and Linux in the repository's releases, or you can build it with Rust.
-    command: cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --tag v0.1.0 --bin buzz-meet
+    command: cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --tag v0.2.0 --bin buzz-meet
   - title: Get your organisation's OAuth client file
     detail: A Google Cloud OAuth client of type Desktop app, with the Google Meet REST API enabled. One per organisation is enough, since everyone signs in with their own account.
   - title: Connect Google

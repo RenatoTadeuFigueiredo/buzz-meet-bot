@@ -2,6 +2,7 @@
 //!
 //! - [`google`]: OAuth (loopback + PKCE, refresh tokens) and the Meet REST API.
 //! - [`keystore`]: per-person credentials in the OS keychain (`buzz-meet` CLI).
+//! - [`settings`]: what each person's meetings start automatically.
 //! - [`buzz`], [`config`], [`commands`]: the `meet-bot` relay bot.
 
 #![warn(missing_docs)]
@@ -12,6 +13,7 @@ pub mod commands;
 pub mod config;
 pub mod google;
 pub mod keystore;
+pub mod settings;
 
 /// Install `aws-lc-rs` as the process-level rustls crypto provider.
 ///
