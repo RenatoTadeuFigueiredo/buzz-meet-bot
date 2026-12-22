@@ -97,6 +97,19 @@ curl -fsSL "https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases/down
 sudo install "buzz-meet-$V-$T/buzz-meet" /usr/local/bin/
 ```
 
+On Windows, from 0.3.0, run this in PowerShell. It puts the program in `.local\bin` in your user folder, which is the first place Buzz looks, so there is no `PATH` to change:
+
+```powershell
+$V = "v0.3.0-rc.1"
+$N = "buzz-meet-$V-x86_64-pc-windows-msvc"
+Invoke-WebRequest "https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases/download/$V/$N.zip" -OutFile "$env:TEMP\$N.zip"
+Expand-Archive "$env:TEMP\$N.zip" "$env:TEMP" -Force
+New-Item -ItemType Directory -Force "$HOME\.local\bin" | Out-Null
+Copy-Item "$env:TEMP\$N\buzz-meet.exe" "$HOME\.local\bin\"
+```
+
+The program is not signed. If you download the zip with the browser instead, Windows may warn you the first time you open it.
+
 Each release has a `SHA256SUMS` file to check the download against. If you have Rust, this works too: `cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --tag v0.2.0 --bin buzz-meet`.
 
 ### Use
@@ -128,7 +141,7 @@ From 0.2.0 the transcript and the notes are on unless you turn them off, and the
 
 Every meeting says on or off for each of the three, so a switch that is off also turns off a default your organisation set to on.
 
-The choice is kept in `~/.config/buzz-meet/settings.json` on that computer. It holds no secrets. On Linux `XDG_CONFIG_HOME` moves it; on macOS it does not, because Buzz would not see a variable set in your shell profile. If the file cannot be read, `buzz-meet create` stops instead of falling back to the defaults, since the defaults turn a transcript on. Delete the file, or set all three with `buzz-meet settings`.
+The choice is kept in `~/.config/buzz-meet/settings.json` on that computer. It holds no secrets. On Linux `XDG_CONFIG_HOME` moves it; on macOS and Windows it does not, because Buzz would not see a variable set in your shell profile. If the file cannot be read, `buzz-meet create` stops instead of falling back to the defaults, since the defaults turn a transcript on. Delete the file, or set all three with `buzz-meet settings`.
 
 These features need a Google Workspace plan that includes them. When Google refuses the request, `buzz-meet` creates the meeting without any of them and says so in `notice`, which the plugin shows. That fallback has unit tests only: it has not been seen against a real account without these features, and it does not yet try the three one by one.
 
@@ -136,7 +149,7 @@ Output is JSON unless you pass `--format text`, which prints a plain line (just 
 
 The client file is an OAuth client of type **Desktop app**, downloaded from Google Cloud. An organisation creates one (with an **Internal** consent screen) and shares the file with its people. Everyone then signs in with their own account.
 
-Your sign-in is kept in the macOS Keychain, or on Linux in the Secret Service keyring (gnome-keyring or KWallet). It is never written to a file. Windows isn't supported yet.
+Your sign-in is kept in the macOS Keychain, on Linux in the Secret Service keyring (gnome-keyring or KWallet), or on Windows in the Credential Manager. It is never written to a file.
 
 After you update `buzz-meet` on macOS, the Keychain asks once whether the new version may read your sign-in. If the plugin reports a keychain error instead, run `buzz-meet status` in Terminal and choose **Always Allow**.
 
@@ -209,7 +222,7 @@ What has been tried for real, on macOS with a Google Workspace account (Internal
 - The plugin: the camera button created a meeting and sent the link to the conversation, both in a channel and inside a thread, and clicking the Join card opened the meeting in the browser.
 - Transcript, notes and recording (15 December 2026, same account): all three started automatically with Meet's notice, with the sign-in scope the plugin already had, and the files arrived by email. The switches in Settings kept their state, and the camera button followed them.
 
-Not tried yet: `meet-bot` against a live Buzz relay, and anything on Linux.
+Not tried yet: `meet-bot` against a live Buzz relay, anything on Linux, and the sign-in and the plugin on a real Windows computer. Windows support is new in 0.3.0: CI builds and tests it on Windows, including the Credential Manager.
 
 [v0.2.0](https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot/releases/tag/v0.2.0) is out with prebuilt binaries for macOS and Linux. Next up is a listing in the [Buzz plugin directory](https://github.com/block/buzz-plugins).
 
@@ -229,7 +242,7 @@ cargo test
 cd plugin && pnpm install && pnpm test && pnpm build   # commit plugin.js along with the source
 ```
 
-CI runs both on Linux and macOS for every push, and fails if the committed `plugin.js` doesn't match the source.
+CI runs the Rust checks on Linux, macOS and Windows and the plugin's on Linux for every push, and fails if the committed `plugin.js` doesn't match the source.
 
 Commits need a DCO sign-off (`git commit -s`), as in Buzz.
 

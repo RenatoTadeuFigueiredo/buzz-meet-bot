@@ -1,6 +1,6 @@
 [package]
 name = "buzz-meet-bot"
-version = "0.2.0"
+version = "0.3.0-rc.1"
 edition = "2021"
 rust-version = "1.88.0"
 license = "Apache-2.0"
@@ -51,3 +51,6 @@ keyring = { version = "=3.6.3", default-features = false, features = ["apple-nat
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "=3.6.3", default-features = false, features = ["sync-secret-service", "crypto-rust", "vendored"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "=3.6.3", default-features = false, features = ["windows-native"] }

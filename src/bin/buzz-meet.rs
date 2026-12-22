@@ -365,10 +365,19 @@ async fn auth(
 /// (`{"installed": {...}}` for Desktop app clients).
 fn read_client_file(path: &std::path::Path) -> Result<(String, String), CliError> {
     // The Buzz plugin starts buzz-meet without a shell, so nothing expands `~`.
-    let path = expand_home(path, std::env::var_os("HOME").map(PathBuf::from));
+    let path = expand_home(unquoted(path), saved_settings::home());
     let text = std::fs::read_to_string(&path)
         .map_err(|e| CliError::Usage(format!("reading {}: {e}", path.display())))?;
     parse_client_json(&text).map_err(|msg| CliError::Usage(format!("{}: {msg}", path.display())))
+}
+
+/// The path without the quotes that "Copy as path" in Windows Explorer adds.
+/// No Windows file name can contain one.
+fn unquoted(path: &std::path::Path) -> &std::path::Path {
+    match path.to_str().filter(|_| cfg!(windows)) {
+        Some(text) => std::path::Path::new(text.trim_matches('"')),
+        None => path,
+    }
 }
 
 /// `~` or `~/…` becomes the home directory; any other path is left alone.
@@ -588,6 +597,20 @@ mod tests {
         assert_eq!(
             expand_home(std::path::Path::new("~/c.json"), None),
             PathBuf::from("~/c.json")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_paths_lose_their_quotes_and_expand() {
+        let path = |text| unquoted(std::path::Path::new(text)).to_path_buf();
+        assert_eq!(
+            path(r#""C:\Users\Ana\My files\c.json""#),
+            PathBuf::from(r"C:\Users\Ana\My files\c.json")
+        );
+        assert_eq!(
+            expand_home(&path(r"~\Downloads\c.json"), Some(r"C:\Users\Ana".into())),
+            PathBuf::from(r"C:\Users\Ana\Downloads\c.json")
         );
     }
 

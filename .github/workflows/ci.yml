@@ -11,7 +11,8 @@ jobs:
       fail-fast: false
       matrix:
         # Linux: meet-bot servers and the Secret Service keystore. macOS: the Keychain keystore.
-        os: [ubuntu-latest, macos-latest]
+        # Windows: the Credential Manager keystore.
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

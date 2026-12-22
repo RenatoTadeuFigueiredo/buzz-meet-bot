@@ -112,7 +112,7 @@ If Buzz accepts agent media sessions ([#10008](https://github.com/block/buzz/iss
 1. **Posting from a plugin.** Settled: a composer tool gets the composer session, so the plugin sends the link with `session.messages.send` (or `reply` in a thread), as Buzz's GitHub plugin does for Resolve. The message is signed by the person. Hosts that don't offer sending get the link in the draft through `insertText`. No `message-data` tag is needed: the Join card comes from a link preview for `meet.google.com`.
 2. **Command deadline.** Settled: the plugin uses `host.spawn` (no 5-second limit), as the GitHub plugin does for `gh`, with its own deadlines (45 s for `create`, 5.5 min for `auth`).
 3. **A real `/meet` in the composer.** No plugin API for slash commands was found; the composer button covers it until Buzz offers one (see [#6786](https://github.com/block/buzz/pull/6786)).
-4. **Windows.** The CLI stores credentials in the macOS Keychain and the Linux Secret Service, as Buzz's own CLI does; Windows is not supported yet.
+4. **Windows.** Settled in 0.3.0: the CLI keeps the credentials in the Windows Credential Manager. Buzz ends everything a plugin's process started once that process exits, so the browser for the sign-in is opened by Explorer and not by `buzz-meet`.
 5. **API stability.** The plugin API is a preview (`0.0.0-preview.2`) and may change between Buzz releases.
 
 ## Phases

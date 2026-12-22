@@ -446,6 +446,7 @@ fn pkce_challenge(verifier: &str) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest)
 }
 
+#[cfg(not(windows))]
 fn open_in_browser(url: &str) {
     let opener = if cfg!(target_os = "macos") {
         "open"
@@ -453,6 +454,19 @@ fn open_in_browser(url: &str) {
         "xdg-open"
     };
     let _ = std::process::Command::new(opener).arg(url).spawn();
+}
+
+/// Explorer opens the browser, so it is not a descendant of `buzz-meet`. Buzz
+/// ends every descendant once `buzz-meet` exits, which would close a browser
+/// that was not already running.
+#[cfg(windows)]
+fn open_in_browser(url: &str) {
+    use std::os::windows::process::CommandExt;
+    // Explorer splits an unquoted argument at `=` and `,`. The URL is
+    // percent-encoded, so it has no quotes of its own.
+    let _ = std::process::Command::new("explorer.exe")
+        .raw_arg(format!("\"{url}\""))
+        .spawn();
 }
 
 fn truncate(s: &str, max: usize) -> String {
