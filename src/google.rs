@@ -275,12 +275,24 @@ pub async fn authorize(
         .append_pair("state", &state);
 
     eprintln!("Opening your browser. If it does not open, visit:\n\n{auth_url}\n");
-    open_in_browser(auth_url.as_str());
+    // Explorer, which opens the browser on Windows, cuts a URL at about 260
+    // characters. It gets a short one here that redirects to Google.
+    let start = Start {
+        path: format!("/{}", random_token()),
+        auth_url: auth_url.to_string(),
+    };
+    if cfg!(windows) {
+        open_in_browser(&format!("http://127.0.0.1:{port}{}", start.path));
+    } else {
+        open_in_browser(auth_url.as_str());
+    }
 
-    let (code, socket) =
-        tokio::time::timeout(Duration::from_secs(300), wait_for_code(&listener, &state))
-            .await
-            .map_err(|_| anyhow!("timed out after 5 minutes waiting for the browser sign-in"))??;
+    let (code, socket) = tokio::time::timeout(
+        Duration::from_secs(300),
+        wait_for_code(&listener, &state, &start),
+    )
+    .await
+    .map_err(|_| anyhow!("timed out after 5 minutes waiting for the browser sign-in"))??;
     drop(socket);
 
     let form = form_body(&[
@@ -302,15 +314,27 @@ pub async fn authorize(
     })
 }
 
+/// A local address that sends the browser on to Google's sign-in page.
+struct Start {
+    path: String,
+    auth_url: String,
+}
+
 /// Accept redirects until one carries our `state`; ignore stray requests (favicon etc.).
 async fn wait_for_code(
     listener: &tokio::net::TcpListener,
     state: &str,
+    start: &Start,
 ) -> Result<(String, tokio::net::TcpStream)> {
     loop {
         let (mut socket, _) = listener.accept().await?;
         let mut buf = vec![0u8; 8192];
-        let n = socket.read(&mut buf).await?;
+        // Browsers open spare connections and send nothing on them. One of those
+        // must not keep the real request waiting.
+        let read = tokio::time::timeout(Duration::from_secs(2), socket.read(&mut buf));
+        let Ok(Ok(n)) = read.await else {
+            continue;
+        };
         let request = String::from_utf8_lossy(&buf[..n]);
         let Some(path) = request
             .lines()
@@ -319,6 +343,15 @@ async fn wait_for_code(
         else {
             continue;
         };
+        if path == start.path {
+            let response = format!(
+                "HTTP/1.1 302 Found\r\nLocation: {}\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                start.auth_url
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+            let _ = socket.shutdown().await;
+            continue;
+        }
         let callback = url::Url::parse(&format!("http://127.0.0.1{path}"))?;
         let param = |key: &str| {
             callback
@@ -446,6 +479,7 @@ fn pkce_challenge(verifier: &str) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest)
 }
 
+#[cfg(not(windows))]
 fn open_in_browser(url: &str) {
     let opener = if cfg!(target_os = "macos") {
         "open"
@@ -453,6 +487,19 @@ fn open_in_browser(url: &str) {
         "xdg-open"
     };
     let _ = std::process::Command::new(opener).arg(url).spawn();
+}
+
+/// Explorer opens the browser, so it is not a descendant of `buzz-meet`. Buzz
+/// ends every descendant once `buzz-meet` exits, which would close a browser
+/// that was not already running.
+#[cfg(windows)]
+fn open_in_browser(url: &str) {
+    use std::os::windows::process::CommandExt;
+    // Explorer splits an unquoted argument at `=` and `,`. The URL is
+    // percent-encoded, so it has no quotes of its own.
+    let _ = std::process::Command::new("explorer.exe")
+        .raw_arg(format!("\"{url}\""))
+        .spawn();
 }
 
 fn truncate(s: &str, max: usize) -> String {
@@ -531,5 +578,34 @@ mod tests {
     #[test]
     fn form_body_encodes() {
         assert_eq!(form_body(&[("a", "b c"), ("d", "e&f")]), "a=b+c&d=e%26f");
+    }
+
+    #[tokio::test]
+    async fn short_address_redirects_to_google_and_a_silent_connection_does_not_block() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let start = Start {
+            path: "/abc".into(),
+            auth_url: format!("https://accounts.google.com/auth?x={}", "y".repeat(500)),
+        };
+        let expected = format!("Location: {}\r\n", start.auth_url);
+        let waiting =
+            tokio::spawn(async move { wait_for_code(&listener, "st", &start).await.unwrap().0 });
+
+        let silent = tokio::net::TcpStream::connect(address).await.unwrap();
+        let get = |path: &'static str| async move {
+            let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
+            let request = format!("GET {path} HTTP/1.1\r\n\r\n");
+            socket.write_all(request.as_bytes()).await.unwrap();
+            let mut answer = String::new();
+            socket.read_to_string(&mut answer).await.unwrap();
+            answer
+        };
+        let answer = get("/abc").await;
+        assert!(answer.starts_with("HTTP/1.1 302") && answer.contains(&expected));
+        assert!(get("/favicon.ico").await.starts_with("HTTP/1.1 404"));
+        assert!(get("/?state=st&code=the-code").await.contains("connected"));
+        assert_eq!(waiting.await.unwrap(), "the-code");
+        drop(silent);
     }
 }

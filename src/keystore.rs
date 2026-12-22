@@ -2,6 +2,7 @@
 //!
 //! - macOS: login Keychain.
 //! - Linux: Secret Service (for example gnome-keyring or KWallet).
+//! - Windows: Credential Manager.
 //!
 //! Entry: service `buzz-meet`, account `google`. Like Buzz's own CLI, the
 //! credentials are never written to a file, and they never leave the machine.
@@ -60,6 +61,8 @@ impl StoredCredentials {
 pub fn location() -> String {
     let store = if cfg!(target_os = "macos") {
         "macOS Keychain"
+    } else if cfg!(windows) {
+        "Windows Credential Manager"
     } else {
         "Secret Service keyring"
     };
@@ -87,7 +90,7 @@ pub fn delete() -> Result<(), KeystoreError> {
     imp::write(None)
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod imp {
     use super::{KeystoreError, ACCOUNT, SERVICE};
 
@@ -119,7 +122,7 @@ mod imp {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 mod imp {
     use super::KeystoreError;
 
@@ -154,5 +157,25 @@ mod tests {
             serde_json::from_str::<StoredCredentials>(&json).unwrap(),
             creds
         );
+    }
+
+    /// The real Credential Manager, under a name of its own. CI has no Keychain
+    /// or Secret Service to do the same with. Windows keeps at most 2560 bytes
+    /// per entry in UTF-16, so the token here is the longest Google documents.
+    #[cfg(windows)]
+    #[test]
+    fn credential_manager_keeps_a_record_of_the_longest_size() {
+        let creds = StoredCredentials {
+            client_id: "1".repeat(80),
+            client_secret: "s".repeat(40),
+            refresh_token: "r".repeat(512),
+            email: Some("e".repeat(100)),
+        };
+        let json = serde_json::to_string(&creds).unwrap();
+        let entry = keyring::Entry::new("buzz-meet-test", ACCOUNT).unwrap();
+        entry.set_password(&json).unwrap();
+        assert_eq!(entry.get_password().unwrap(), json);
+        entry.delete_credential().unwrap();
+        assert!(matches!(entry.get_password(), Err(keyring::Error::NoEntry)));
     }
 }

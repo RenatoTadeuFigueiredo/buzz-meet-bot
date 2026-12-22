@@ -16,7 +16,7 @@ The plugin doesn't hold any Google token. It runs the `buzz-meet` command on you
 
 ## Setup
 
-1. Install `buzz-meet`. There are prebuilt binaries for macOS and Linux ([steps](../README.md#install-buzz-meet)), or you can build it with [Rust](https://rustup.rs):
+1. Install `buzz-meet`. There are prebuilt binaries for macOS, Linux and Windows ([steps](../README.md#install-buzz-meet)), or you can build it with [Rust](https://rustup.rs):
 
    ```sh
    cargo install --git https://github.com/RenatoTadeuFigueiredo/buzz-meet-bot --tag v0.2.0 --bin buzz-meet
@@ -26,7 +26,7 @@ The plugin doesn't hold any Google token. It runs the `buzz-meet` command on you
 
 3. Add the plugin. In Buzz, open **Settings → Plugins → Add** and give it this repository with the folder `plugin`. Buzz will show that the plugin may run `buzz-meet create`, `status`, `auth`, `logout` and `settings`, and nothing else.
 
-4. Connect. In **Settings → Meet Links**, type the path to the client file (`~/Downloads/…` is fine), choose **Connect Google account** and sign in in your browser.
+4. Connect. In **Settings → Meet Links**, type the path to the client file (`~/Downloads/…` is fine, and so is what "Copy as path" gives you on Windows), choose **Connect Google account** and sign in in your browser.
 
 ## Access it asks for
 
@@ -42,7 +42,7 @@ It asks for no network origins, files, MCP or agent hooks. All the Google calls 
 
 ## Platforms
 
-It runs in the Buzz desktop app on macOS and Linux. Windows would need `buzz-meet` to support the Windows credential store, which it doesn't yet. Buzz mobile and web don't run plugins, but people there can still open the links others send, and a channel can also run [`meet-bot`](../README.md#meet-bot) so `/meet` works from any client.
+It runs in the Buzz desktop app on macOS, Linux and Windows. Windows needs `buzz-meet` 0.3.0 or newer. Buzz mobile and web don't run plugins, but people there can still open the links others send, and a channel can also run [`meet-bot`](../README.md#meet-bot) so `/meet` works from any client.
 
 ## Development
 

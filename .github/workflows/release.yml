@@ -15,13 +15,27 @@ jobs:
           # Ubuntu 22.04 keeps the glibc requirement low for older distributions.
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04 }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm }
+          # The C runtime is linked in, so people don't need the Visual C++ redistributable.
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, rustflags: -C target-feature=+crt-static }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       # Installs the toolchain pinned in rust-toolchain.toml, plus the target.
       - run: rustup target add ${{ matrix.target }}
       - run: cargo build --release --locked --target ${{ matrix.target }} --bin buzz-meet --bin meet-bot
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+      # Windows gets a zip with buzz-meet only: meet-bot is for servers.
+      - name: Package for Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          name="buzz-meet-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          mkdir "$name"
+          cp target/${{ matrix.target }}/release/buzz-meet.exe LICENSE README.md "$name/"
+          7z a "$name.zip" "$name"
       - name: Package
+        if: runner.os != 'Windows'
         shell: bash
         run: |
           name="buzz-meet-${GITHUB_REF_NAME}-${{ matrix.target }}"
@@ -31,7 +45,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
-          path: buzz-meet-*.tar.gz
+          path: |
+            buzz-meet-*.tar.gz
+            buzz-meet-*.zip
           if-no-files-found: error
 
   release:
@@ -44,11 +60,13 @@ jobs:
         with:
           merge-multiple: true
       - name: Checksums
-        run: sha256sum buzz-meet-*.tar.gz > SHA256SUMS
+        run: sha256sum buzz-meet-*.tar.gz buzz-meet-*.zip > SHA256SUMS
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+        # A tag such as v0.3.0-rc.1 becomes a prerelease, so "latest" stays where it was.
         run: |
-          gh release create "$GITHUB_REF_NAME" buzz-meet-*.tar.gz SHA256SUMS \
+          case "$GITHUB_REF_NAME" in *-*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$GITHUB_REF_NAME" buzz-meet-*.tar.gz buzz-meet-*.zip SHA256SUMS $pre \
             --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --verify-tag \
-            --notes "Prebuilt \`buzz-meet\` (per-person CLI, used by the Meet Links Buzz plugin) and \`meet-bot\` (shared-account relay bot) for macOS and Linux. Install steps: https://github.com/${GITHUB_REPOSITORY}#install-buzz-meet. Verify downloads against SHA256SUMS."
+            --notes "Prebuilt \`buzz-meet\` (per-person CLI, used by the Meet Links Buzz plugin) and \`meet-bot\` (shared-account relay bot) for macOS and Linux, and \`buzz-meet\` for Windows. Install steps: https://github.com/${GITHUB_REPOSITORY}#install-buzz-meet. Verify downloads against SHA256SUMS."

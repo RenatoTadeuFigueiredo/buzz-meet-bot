@@ -45,23 +45,34 @@ impl Settings {
     }
 }
 
+/// The person's home folder: `HOME`, or `USERPROFILE` on Windows.
+///
+/// On Windows `HOME` is ignored even when set. Git Bash sets it and the Start
+/// menu does not, so the two would disagree.
+pub fn home() -> Option<PathBuf> {
+    let name = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var_os(name)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
 /// Where the settings file is.
 ///
-/// On Linux `XDG_CONFIG_HOME` is honoured. On macOS it is not: an app started
-/// from the Dock does not see what a shell profile exports, so Buzz and a
-/// terminal would read two different files.
+/// On Linux `XDG_CONFIG_HOME` is honoured. On macOS and Windows it is not: an
+/// app started from the Dock or the Start menu does not see what a shell
+/// profile exports, so Buzz and a terminal would read two different files.
 pub fn path() -> Result<PathBuf> {
     let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
-    let xdg = if cfg!(target_os = "macos") {
+    let xdg = if cfg!(any(target_os = "macos", windows)) {
         None
     } else {
         var("XDG_CONFIG_HOME")
     };
     let base = match xdg {
         Some(dir) => PathBuf::from(dir),
-        None => {
-            PathBuf::from(var("HOME").ok_or_else(|| anyhow!("HOME is not set"))?).join(".config")
-        }
+        None => home()
+            .ok_or_else(|| anyhow!("the home folder is not known"))?
+            .join(".config"),
     };
     Ok(base.join("buzz-meet").join("settings.json"))
 }
